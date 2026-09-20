@@ -1441,7 +1441,7 @@ function Invoke-MoveBatch {
         return
     }
 
-    # The shared multiselect renders Label/Detail/Locked rows: map the inventory
+    # The shared multiselect renders Label/Detail/Unavailable rows: map the inventory
     # rows into that shape and carry the row index so the chosen options map back.
     $reset = $PSStyle.Reset
     $dim = $PSStyle.Dim
@@ -1452,7 +1452,7 @@ function Invoke-MoveBatch {
             SizeKb = $app.SizeKb
             Label  = "$($TierColors[$app.Tier])$($app.Name)$reset$dim  $(Format-Size $app.SizeKb)  $($app.Note)$reset"
             Detail = @($app.Paths | ForEach-Object { $_ -replace [regex]::Escape($HOME), '~' })
-            Locked = $app.Locked
+            Unavailable = $app.Locked
         }
     }
     $moveSummary = {
