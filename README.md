@@ -12,6 +12,7 @@ One PowerShell command wraps the whole workflow. Derived from [cnshsliu/mac-move
   - `ditto` — Apple's copy command. Chosen over Finder/`cp` because it preserves permissions, extended attributes, resource forks, and the app's embedded signature.
   - `xattr` — manages the extra file attributes macOS attaches; used to remove an app's quarantine flag (the "downloaded from the internet" marker).
   - `codesign` — checks (and if necessary repairs) an app's code signature, the developer's cryptographic proof of who built the app.
+- The interactive multiselect loads the shared bevry-vibes/skills [console menu](https://github.com/bevry-vibes/skills/blob/main/scripts/menu.ps1): keep a `skills` checkout next to this repo (the `~/Projects/vibes` layout), or allow the one-time download into `~/.cache/bevry-vibes/`. Set `BEVRY_SKILLS_MENU` to point at a copy yourself.
 - Administrator password for the rare case where a bundle in `/Applications` refuses removal as your user (the tool asks via `sudo` then).
 
 ## Usage

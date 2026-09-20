@@ -170,6 +170,35 @@ function Write-Caution { param([string]$Message) Write-Host "$($PSStyle.Foregrou
 function Write-Failure { param([string]$Message) Write-Host "$($PSStyle.Foreground.Red)fail $Message$($PSStyle.Reset)" }
 function Write-Preview { param([string]$Message) Write-Host "$($PSStyle.Foreground.BrightMagenta)dry  $Message$($PSStyle.Reset)" }
 
+# ---------------------------------------------------------------------------
+# The multiselect lives in bevry-vibes/skills scripts/menu.ps1 (the single
+# source of truth - never vendor a copy). Resolution order: sibling checkout,
+# cache, download. #Requires is evaluated for dot-sourced files too, but a
+# failure only fails the source statement rather than the calling script, so
+# verify the function actually arrived.
+# ---------------------------------------------------------------------------
+$menuPath = $null
+foreach ($candidate in @(
+    $env:BEVRY_SKILLS_MENU,
+    (Join-Path $PSScriptRoot '../skills/scripts/menu.ps1')
+)) {
+    if ($candidate -and (Test-Path $candidate)) { $menuPath = $candidate; break }
+}
+if (-not $menuPath) {
+    $menuCacheDir = Join-Path $HOME '.cache/bevry-vibes/skills/scripts'
+    $menuCache = Join-Path $menuCacheDir 'menu.ps1'
+    if (-not (Test-Path $menuCache)) {
+        New-Item -ItemType Directory -Force -Path $menuCacheDir | Out-Null
+        Invoke-WebRequest 'https://raw.githubusercontent.com/bevry-vibes/skills/main/scripts/menu.ps1' -OutFile $menuCache
+    }
+    $menuPath = $menuCache
+}
+. $menuPath
+if (-not (Get-Command Read-MultiChoice -ErrorAction SilentlyContinue)) {
+    Write-Failure "the shared menu loaded from $menuPath, but Read-MultiChoice did not arrive."
+    exit 1
+}
+
 function Write-RemovableVolumeNote {
     # Printed after library data lands on an external volume: macOS gates app access to removable volumes behind a TCC permission, so the first launch may prompt (or fail with EPERM until granted).
     Write-Info 'app data now lives on a removable volume - on first launch macOS may ask for "Removable Volumes" access: allow it (System Settings > Privacy & Security > Files & Folders)'
@@ -533,137 +562,6 @@ function Show-Status {
         $orphans | Format-Table Name, Home, Target -AutoSize | Out-String | Write-Host
         Write-Info "run 'link' to create the missing home symlinks, or doctor to link or bring them home."
     }
-}
-
-function Read-MultiChoice {
-    # Full-height arrow-key multiselect, following the input pattern of bevry-vibes menu.ps1: typed key comparisons, Ctrl+C captured as an ordinary key, in-place redraw, console state restored in finally.
-    # Each entry renders as a tier-coloured headline (name, size, status) with the paths a move would relocate listed dimly underneath; locked entries stay single-line.
-    # The footer's selected count and total update on every toggle.
-    # Returns the chosen names (empty = confirmed nothing), or $null when cancelled/aborted.
-    param(
-        [Parameter(Mandatory)] [pscustomobject[]]$Options,
-        [string]$Title = 'Select'
-    )
-    if ([Console]::IsInputRedirected) { throw 'Read-MultiChoice requires an interactive console' }
-    $focusIndex = @(for ($i = 0; $i -lt $Options.Count; $i++) { if (-not $Options[$i].Locked) { $i } })
-    if ($focusIndex.Count -eq 0) { return , @() }
-    $chosen = [System.Collections.Generic.HashSet[int]]::new()
-    $cursor = 0
-    $top = 0
-    $maxPathLines = 4
-    $esc = [char]27
-    $reset = $PSStyle.Reset
-    $dim = $PSStyle.Dim
-    $green = $PSStyle.Foreground.Green
-    $bold = $PSStyle.Bold
-    $previousTreatControlC = [Console]::TreatControlCAsInput
-
-    $lineCount = {
-        # headline + path preview lines (+ an overflow line) per entry
-        param([pscustomobject]$Opt)
-        if ($Opt.Locked) { return 1 }
-        $pathLines = [Math]::Min($Opt.Paths.Count, $maxPathLines)
-        $more = ($Opt.Paths.Count -gt $maxPathLines) ? 1 : 0
-        return 1 + $pathLines + $more
-    }
-
-    $headerLines = 3   # blank + title + locked note, written once below
-    Write-Host ''
-    Write-Host "$bold$Title$reset"
-    Write-Host "$dim locked entries (caution / do-not-move) cannot be selected.$reset"
-
-    $shown = @()
-    $lastDrawn = 0
-    $firstDraw = $true
-    try {
-        [Console]::TreatControlCAsInput = $true
-        # CursorVisible's getter throws on macOS, so save nothing and just restore
-        [Console]::CursorVisible = $false
-        while ($true) {
-            # fill the window: header + footer + a one-line breathing margin
-            $budget = [Math]::Max([Console]::WindowHeight - $headerLines - 3, 3)
-            if ($focusIndex[$cursor] -lt $top) { $top = $focusIndex[$cursor] }
-
-            foreach ($attempt in @($top, $focusIndex[$cursor])) {
-                $shown = @()
-                $lines = 0
-                for ($i = $attempt; $i -lt $Options.Count; $i++) {
-                    $count = & $lineCount $Options[$i]
-                    if ($lines + $count -gt $budget -and $shown.Count -gt 0) { break }
-                    $shown += $i
-                    $lines += [Math]::Min($count, $budget - $lines)
-                }
-                if ($shown -contains $focusIndex[$cursor]) { $top = $attempt; break }
-                # the focused entry fell outside the window - restart from it
-            }
-
-            # footer: controls + live totals over the current selection
-            $selectedKb = 0
-            foreach ($i in $chosen) { $selectedKb += $Options[$i].SizeKb }
-            $footer = @(
-                "$dim up/down or j/k move · space toggle · a all · n none · enter confirm · q or esc cancel$reset"
-                "$bold$($chosen.Count) selected · $(Format-Size $selectedKb) will be moved$reset"
-            )
-
-            $out = @()
-            foreach ($i in $shown) {
-                $opt = $Options[$i]
-                $color = $TierColors[$opt.Tier]
-                if ($opt.Locked) {
-                    $out += "$dim  [locked] $($opt.Name)$reset$dim  $(Format-Size $opt.SizeKb)  $($opt.Note)$reset"
-                    continue
-                }
-                $box = $chosen.Contains($i) ? "$green[x]$reset" : '[ ]'
-                $arrow = ($focusIndex[$cursor] -eq $i) ? "$bold>$reset " : '  '
-                $out += "$arrow$box $color$($opt.Name)$reset$dim  $(Format-Size $opt.SizeKb)  $($opt.Note)$reset"
-                $paths = @($opt.Paths)
-                $take = [Math]::Min($paths.Count, $maxPathLines)
-                for ($p = 0; $p -lt $take -and $out.Count -lt $budget; $p++) {
-                    $short = $paths[$p] -replace [regex]::Escape($HOME), '~'
-                    $out += "$dim      $short$reset"
-                }
-                if ($paths.Count -gt $maxPathLines -and $out.Count -lt $budget) {
-                    $out += "$dim      … +$($paths.Count - $maxPathLines) more$reset"
-                }
-            }
-
-            $lastDrawn = $out.Count + $footer.Count
-            if (-not $firstDraw) { [Console]::Write("$esc[$($lastDrawn)A") }
-            $firstDraw = $false
-            foreach ($line in $out + $footer) { [Console]::Write("$esc[2K$line`r`n") }
-
-            $key = [Console]::ReadKey($true)
-            if ($key.Key -eq [ConsoleKey]::Enter) { break }
-            if ($key.Key -eq [ConsoleKey]::Escape) { return $null }
-            if ($key.Key -eq [ConsoleKey]::C -and ($key.Modifiers -band [ConsoleModifiers]::Control)) { return $null }
-            if ($key.Key -eq [ConsoleKey]::UpArrow) {
-                $cursor = ($cursor - 1 + $focusIndex.Count) % $focusIndex.Count
-            } elseif ($key.Key -eq [ConsoleKey]::DownArrow) {
-                $cursor = ($cursor + 1) % $focusIndex.Count
-            } elseif ($key.Key -eq [ConsoleKey]::Home) {
-                $cursor = 0
-            } elseif ($key.Key -eq [ConsoleKey]::End) {
-                $cursor = $focusIndex.Count - 1
-            } elseif ($key.Key -eq [ConsoleKey]::Spacebar) {
-                $i = $focusIndex[$cursor]
-                if ($chosen.Contains($i)) { [void]$chosen.Remove($i) } else { [void]$chosen.Add($i) }
-            } else {
-                $c = [char]$key.KeyChar
-                if ($c -eq 'j') { $cursor = ($cursor + 1) % $focusIndex.Count }
-                elseif ($c -eq 'k') { $cursor = ($cursor - 1 + $focusIndex.Count) % $focusIndex.Count }
-                elseif ($c -eq 'a' -or $c -eq 'A') { foreach ($i in $focusIndex) { [void]$chosen.Add($i) } }
-                elseif ($c -eq 'n' -or $c -eq 'N') { $chosen.Clear() }
-                elseif ($c -eq 'q' -or $c -eq 'Q') { return $null }
-            }
-        }
-    } finally {
-        [Console]::TreatControlCAsInput = $previousTreatControlC
-        # best-effort: some terminals reject the restore once the picker is over
-        try { [Console]::CursorVisible = $true } catch { Write-Host '' }
-    }
-    # the comma prevents PowerShell unrolling an empty selection into $null
-    $names = @($focusIndex | Where-Object { $chosen.Contains($_) } | ForEach-Object { $Options[$_].Name })
-    return , $names
 }
 
 function Test-AppRunning {
@@ -1543,15 +1441,38 @@ function Invoke-MoveBatch {
         return
     }
 
-    $chosenNames = Read-MultiChoice -Options $options -Title 'Select apps to move'
-    if ($null -eq $chosenNames) {
+    # The shared multiselect renders Label/Detail/Locked rows: map the inventory
+    # rows into that shape and carry the row index so the chosen options map back.
+    $reset = $PSStyle.Reset
+    $dim = $PSStyle.Dim
+    $menuOptions = for ($i = 0; $i -lt $options.Count; $i++) {
+        $app = $options[$i]
+        [pscustomobject]@{
+            Index  = $i
+            SizeKb = $app.SizeKb
+            Label  = "$($TierColors[$app.Tier])$($app.Name)$reset$dim  $(Format-Size $app.SizeKb)  $($app.Note)$reset"
+            Detail = @($app.Paths | ForEach-Object { $_ -replace [regex]::Escape($HOME), '~' })
+            Locked = $app.Locked
+        }
+    }
+    $moveSummary = {
+        # Runs inside the shared menu (dynamic scoping): read only $Chosen and
+        # the fields it carries - locals from the creating scope are not visible.
+        param($Chosen)
+        $kb = 0
+        foreach ($picked in $Chosen) { $kb += $picked.SizeKb }
+        "$($Chosen.Count) selected · $(Format-Size $kb) will be moved"
+    }
+    $chosen = Read-MultiChoice -Options $menuOptions -Title 'Select apps to move' -FooterSummary $moveSummary
+    if ($null -eq $chosen) {
         Write-Info 'cancelled.'
         return
     }
-    if ($chosenNames.Count -eq 0) {
+    if ($chosen.Count -eq 0) {
         Write-Info 'nothing selected.'
         return
     }
+    $chosenNames = @($chosen | ForEach-Object { $options[$_.Index].Name })
 
     $destDir = if ($Destination) { $Destination } else { Read-Destination }
     $moved = 0
