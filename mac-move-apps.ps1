@@ -141,7 +141,10 @@ $AppAliases = @{
 #   avoid   - installs drivers, system/network extensions, root helpers, or launchd
 #             services; or patches the system (Apple pro media apps included); or
 #             verified broken when moved (Orion and Jellyfin both stop running
-#             from a volume, even though the launch path is symlinked).
+#             from a volume, even though the launch path is symlinked); or ships
+#             an in-app autoupdater that fails through the symlink (mux, Open
+#             WebUI, Signal, Telegram, Super Productivity, and Numi have all
+#             been observed to strand on their old version after a move).
 #   caution - relies on integration that references its install path or keys
 #             permissions to it (browser native messaging, accessibility/TCC grants,
 #             driver installers, App Store Apple apps, terminals, and the Mozilla
@@ -159,12 +162,12 @@ $MoveTiers = [ordered]@{
         'Insta360 Studio', 'Inkscape', 'Kagi Search', 'Kamusku',
         'KeepingYouAwake', 'KeyCastr', 'keyviz', 'Lapce', 'Libation', 'LocalSend',
         'Menu Bar Controller for Sonos 2', 'Meta', 'Microsoft Edge', 'Mole',
-        'MongoDB Compass', 'Motrix', 'mux', 'Numi', 'ONLYOFFICE', 'Open WebUI',
+        'MongoDB Compass', 'Motrix', 'ONLYOFFICE',
         'OpenAudible', 'Openscreen', 'PDFgear', 'Pearcleaner', 'Plezy',
         'Plex', 'Plexamp', 'Prologue', 'Proton Mail Uninstaller', 'Proton Meet',
         'Quiet', 'Radix', 'Readest', 'Revu', 'Script Debugger', 'Shazam', 'Shop',
-        'Shortcut Remote', 'Signal', 'Sketch', 'Sorted³', 'SpotiFLAC-Next',
-        'SQLiteo', 'Super Productivity', 'Telegram', 'Tolaria',
+        'Shortcut Remote', 'Sketch', 'Sorted³', 'SpotiFLAC-Next',
+        'SQLiteo', 'Tolaria',
         'tribler-8.4.3-arm', 'Tor Browser', 'Vivaldi', 'Visual Studio Code',
         'WhatsApp', 'ZCode', 'Zed'
     )
@@ -182,8 +185,9 @@ $MoveTiers = [ordered]@{
         'Adguard', 'Audio Hijack', 'Backblaze', 'BackblazeRestore', 'Compressor',
         'Compressor Creator Studio', 'DaVinci Resolve', 'Docker', 'ExpressVPN',
         'Final Cut Pro', 'iMovie', 'Jellyfin', 'Karabiner-Elements', 'lghub', 'Loopback',
-        'OpenCore-Patcher', 'OrbStack', 'Orion', 'Parallels Desktop', 'Plex Media Server',
-        'RustDesk', 'Safari', 'SoundSource', 'Syncthing', 'Tailscale',
+        'mux', 'Numi', 'Open WebUI', 'OpenCore-Patcher', 'OrbStack', 'Orion', 'Parallels Desktop',
+        'Plex Media Server', 'RustDesk', 'Safari', 'Signal', 'SoundSource',
+        'Super Productivity', 'Syncthing', 'Tailscale', 'Telegram',
         'VMware Fusion', 'Xcode'
     )
 }
