@@ -141,7 +141,8 @@ $AppAliases = @{
 #   avoid   - installs drivers, system/network extensions, root helpers, or launchd
 #             services; or patches the system (Apple pro media apps included); or
 #             verified broken when moved (Orion and Jellyfin both stop running
-#             from a volume, even though the launch path is symlinked); or ships
+#             from a volume even though the launch path is symlinked, and Kagi
+#             Search stops being detected by Safari's extension discovery); or ships
 #             an in-app autoupdater that fails through the symlink (mux, Open
 #             WebUI, Signal, Telegram, Super Productivity, and Numi have all
 #             been observed to strand on their old version after a move).
@@ -159,7 +160,7 @@ $MoveTiers = [ordered]@{
         'ChatGPT', 'Claude', 'Cursor', 'DBeaver', 'Discord', 'draw.io', 'Duplicate File Finder',
         'eero', 'Endel', 'Flighty', 'FreeCAD', 'GIMP', 'GitHub Copilot',
         'GitHub Desktop', 'GoPro Player', 'Google Chrome', 'Hidden Bar', 'IINA',
-        'Insta360 Studio', 'Inkscape', 'Kagi Search', 'Kamusku',
+        'Insta360 Studio', 'Inkscape', 'Kamusku',
         'KeepingYouAwake', 'KeyCastr', 'keyviz', 'Lapce', 'Libation', 'LocalSend',
         'Menu Bar Controller for Sonos 2', 'Meta', 'Microsoft Edge', 'Mole',
         'MongoDB Compass', 'Motrix', 'ONLYOFFICE',
@@ -184,7 +185,7 @@ $MoveTiers = [ordered]@{
     avoid = @(
         'Adguard', 'Audio Hijack', 'Backblaze', 'BackblazeRestore', 'Compressor',
         'Compressor Creator Studio', 'DaVinci Resolve', 'Docker', 'ExpressVPN',
-        'Final Cut Pro', 'iMovie', 'Jellyfin', 'Karabiner-Elements', 'lghub', 'Loopback',
+        'Final Cut Pro', 'iMovie', 'Jellyfin', 'Kagi Search', 'Karabiner-Elements', 'lghub', 'Loopback',
         'mux', 'Numi', 'Open WebUI', 'OpenCore-Patcher', 'OrbStack', 'Orion', 'Parallels Desktop',
         'Plex Media Server', 'RustDesk', 'Safari', 'Signal', 'SoundSource',
         'Super Productivity', 'Syncthing', 'Tailscale', 'Telegram',
