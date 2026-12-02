@@ -1574,9 +1574,12 @@ function Invoke-BundleMove {
     $verifyOutput = codesign --verify $dst 2>&1
     if ($LASTEXITCODE -ne 0) {
         $reason = (($verifyOutput | Out-String).Trim() -replace '\s+', ' ')
-        Write-Caution "the original signature did not survive the copy ($reason) - re-signing it locally instead; macOS will ask again for permissions this app already had (removable volumes, screen recording, ...)"
+        Write-Caution "the original signature did not survive the copy ($reason) - re-signing it locally instead; nested entitlements are kept, but Apple's identity is replaced and macOS will ask again for permissions this app already had (removable volumes, screen recording, ...)"
+        if (Test-Path -LiteralPath (Join-Path $dst 'Contents/_MASReceipt')) {
+            Write-Caution 'this is a Mac App Store app - a local re-sign can break Safari extensions and App Store updates; restore it and reinstall from the App Store if either stops working.'
+        }
         try {
-            Invoke-Tool codesign @('--force', '--deep', '--sign', '-', $dst)
+            Invoke-Tool codesign @('--force', '--deep', '--sign', '-', '--preserve-metadata=identifier,entitlements,flags,runtime', $dst)
         } catch {
             Write-Caution "re-sign failed - the app may not launch from the volume: $(($_.ToString()))"
         }
@@ -2239,9 +2242,12 @@ function Invoke-Refresh {
         $verifyOutput = codesign --verify $realPath 2>&1
         if ($LASTEXITCODE -ne 0) {
             $reason = (($verifyOutput | Out-String).Trim() -replace '\s+', ' ')
-            Write-Caution "signature check failed ($reason) - re-signing it locally instead; macOS will ask again for permissions this app already had (removable volumes, screen recording, ...)"
+            Write-Caution "signature check failed ($reason) - re-signing it locally instead; nested entitlements are kept, but Apple's identity is replaced and macOS will ask again for permissions this app already had (removable volumes, screen recording, ...)"
+            if (Test-Path -LiteralPath (Join-Path $realPath 'Contents/_MASReceipt')) {
+                Write-Caution 'this is a Mac App Store app - a local re-sign can break Safari extensions and App Store updates; restore it and reinstall from the App Store if either stops working.'
+            }
             try {
-                Invoke-Tool codesign @('--force', '--deep', '--sign', '-', $realPath)
+                Invoke-Tool codesign @('--force', '--deep', '--sign', '-', '--preserve-metadata=identifier,entitlements,flags,runtime', $realPath)
             } catch {
                 Write-Caution "re-sign failed: $(($_.ToString()))"
             }
