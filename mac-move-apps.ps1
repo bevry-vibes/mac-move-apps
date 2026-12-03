@@ -2053,7 +2053,11 @@ function Get-MoveAudit {
 
             $tier = Get-MoveTier $name
             if ($tier -in 'caution', 'avoid') {
-                $problems += "on the $tier list while moved - Mozilla apps pick their default profile by install path, so a volume-moved app starts fresh; revert fixes it automatically, and doctor's complete re-points the app's profiles.ini at the existing profile"
+                if ($name -in 'Firefox', 'Thunderbird', 'Waterfox') {
+                    $problems += "on the $tier list while moved - Mozilla apps pick their default profile by install path, so a volume-moved app starts fresh; revert fixes it automatically, and doctor's complete re-points the app's profiles.ini at the existing profile"
+                } else {
+                    $problems += "on the $tier list while moved - the app is locked because relocation breaks it; revert restores the original install path"
+                }
             }
         } catch {
             $problems += "audit failed (volume unreadable?): $_"
@@ -2100,8 +2104,12 @@ function Invoke-Doctor {
             Write-Host "  completing would move $(Format-Size $sum) to the volume"
         }
         if ($record.Tier -in 'caution', 'avoid') {
-            Write-Caution '  reverting restores the original install path and fixes profile selection;'
-            Write-Caution '  completing re-points the app''s profiles.ini at its existing profile automatically.'
+            Write-Caution '  reverting restores the original install path - the safe fix for a locked app;'
+            if ($record.Name -in 'Firefox', 'Thunderbird', 'Waterfox') {
+                Write-Caution '  completing re-points the app''s profiles.ini at its existing profile automatically.'
+            } else {
+                Write-Caution '  completing only relocates remaining local data - the app stays moved and remains at risk.'
+            }
         }
     }
 
