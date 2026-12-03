@@ -25,6 +25,9 @@ indent_size = 2
 [{*.json,*.lsrules}]
 insert_final_newline = true
 
+# =====================================
+# CUSTOM
+
 [*.ps1]
 indent_style = space
 indent_size = 4
