@@ -11,3 +11,4 @@ this process is documented in the upstream repo's [local tweaks pattern](https:/
 - https://github.com/bevry-vibes/skills/blob/main/conventions.md — the bevry/base config files, the wrapping rule (break for meaning, never for width), splat naming
 - https://github.com/bevry-vibes/skills/blob/main/plans.md — cross-harness plan recording in `.plans/`
 - https://github.com/bevry-vibes/skills/blob/main/powershell.md — PowerShell 7.6+ mandate, modern-syntax preferences, and scripting gotchas
+- https://github.com/bevry-vibes/skills/blob/main/automate.md — **does not apply.** This is a PowerShell CLI for moving app bundles; it requests no automation permissions. It preserves signatures, and a local re-sign is a last resort.
