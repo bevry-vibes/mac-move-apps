@@ -7,62 +7,24 @@
 .DESCRIPTION
     Single command wrapping the full app-relocation workflow:
 
-      move [app] [destination]   Copy the .app bundle to external storage (a
-                                 full-fidelity copy that preserves the app's
-                                 signature and metadata), replace the original with
-                                 a symlink, clear macOS's quarantine flag if present,
-                                 keep the app's original signature (re-signing
-                                 locally only when the copy broke it), and
-                                 re-register the app with macOS.
-                                 The app's ~/Library footprint (Application Support,
-                                 Caches, Logs, WebKit, HTTPStorages, Saved Application
-                                 State) moves to the volume's 'App Library' folder too,
-                                 symlinked back. A .app already at the destination is
-                                 deduplicated automatically - the newer copy (version,
-                                 then last change) keeps, the stale one goes to the
-                                 Trash. When both a local and a volume copy of a
-                                 ~/Library entry exist, the live/newer copy is kept
-                                 automatically only when clearly safe (identical
-                                 snapshots or a clearly staler leftover); two divergent
-                                 copies stop that entry and ask which to keep.
-                                 With no app given, a full-height
-                                 interactive multiselect lists every installed app
-                                 with tier colours, sizes, the paths a move would
-                                 relocate, and a live selected-total footer.
-                                 When the destination is omitted, the command asks
-                                 where the app should go, offering mounted volumes.
-      restore [app]              Move every externally-stored app - or just the named
-                                 one - and its ~/Library entries back to the internal
-                                 disk. Entries where real data reappeared at home
-                                 resolve the same two-copy conflict: identical or
-                                 clearly staler copies resolve automatically
-                                 (recoverably), divergent copies ask which to keep.
-      list                       Show installed apps categorised by how safe they
-                                 are to move, with sizes and totals.
-      status                     Show apps already moved to external storage,
-                                 including volume bundles missing their home link.
-      link                       Create the missing home symlinks for app bundles
-                                 in external volumes' Applications folders.
-      doctor                     Audit moved apps for partial or broken relocations
-                                 (data left behind, dangling links, app bundles on a
-                                 volume with no home link, locked-tier apps like the
-                                 Mozilla family), then fix each in the direction you
-                                 choose: complete recreates a missing bundle link and
-                                 moves remaining local data to the volume, revert
-                                 moves the app back to the internal disk.
-      refresh <app>              Re-register an app with LaunchServices and refresh
-                                 Dock, Finder, and Spotlight; -ForceRepair also
-                                 clears quarantine and re-signs the app only when
-                                 its signature is broken.
-      uninstall <app>            Uninstall a Homebrew-managed app (cask), optionally
-                                 removing its data. Refuses apps Homebrew does not
-                                 own. A moved app's external bundle is cleaned up
-                                 too; data is kept unless -Data remove (or you
-                                 answer yes at the prompt).
+      move [app] [destination]   Copy the .app bundle to external storage (a full-fidelity copy that preserves the app's signature and metadata), replace the original with a symlink, clear macOS's quarantine flag if present, keep the app's original signature (re-signing locally only when the copy broke it), and re-register the app with macOS.
+                                 The app's ~/Library footprint (Application Support, Caches, Logs, WebKit, HTTPStorages, Saved Application State) moves to the volume's 'App Library' folder too, symlinked back.
+                                 A .app already at the destination is deduplicated automatically - the newer copy (version, then last change) keeps, the stale one goes to the Trash.
+                                 When both a local and a volume copy of a ~/Library entry exist, the live/newer copy is kept automatically only when clearly safe (identical snapshots or a clearly staler leftover); two divergent copies stop that entry and ask which to keep.
+                                 With no app given, a full-height interactive multiselect lists every installed app with tier colours, sizes, the paths a move would relocate, and a live selected-total footer.
+                                 When the destination is omitted, the command asks where the app should go, offering mounted volumes.
+      restore [app]              Move every externally-stored app - or just the named one - and its ~/Library entries back to the internal disk.
+                                 Entries where real data reappeared at home resolve the same two-copy conflict: identical or clearly staler copies resolve automatically (recoverably), divergent copies ask which to keep.
+      list                       Show installed apps categorised by how safe they are to move, with sizes and totals.
+      status                     Show apps already moved to external storage, including volume bundles missing their home link.
+      link                       Create the missing home symlinks for app bundles in external volumes' Applications folders.
+      doctor                     Audit moved apps for partial or broken relocations (data left behind, dangling links, app bundles on a volume with no home link, locked-tier apps like the Mozilla family), then fix each in the direction you choose: complete recreates a missing bundle link and moves remaining local data to the volume, revert moves the app back to the internal disk.
+      refresh <app>              Re-register an app with LaunchServices and refresh Dock, Finder, and Spotlight; -ForceRepair also clears quarantine and re-signs the app only when its signature is broken.
+      uninstall <app>            Uninstall a Homebrew-managed app (cask), optionally removing its data.
+                                 Refuses apps Homebrew does not own.
+                                 A moved app's external bundle is cleaned up too; data is kept unless -Data remove (or you answer yes at the prompt).
 
-    The move-safety tiers are enforced, not advisory: apps on the caution or avoid
-    lists are locked in the multiselect and refused by direct move (a stale
-    volume duplicate is still cleaned up, leaving the app local).
+    The move-safety tiers are enforced, not advisory: apps on the caution or avoid lists are locked in the multiselect and refused by direct move (a stale volume duplicate is still cleaned up, leaving the app local).
 
     Apps are searched for in /Applications and ~/Applications.
 
@@ -142,23 +104,9 @@ $AppAliases = @{
 
 # Curated move-safety tiers, audited against the apps installed on this machine.
 # These are enforced, not advisory: caution and avoid apps cannot be moved.
-#   avoid   - installs drivers, system/network extensions, root helpers, or launchd
-#             services; or patches the system (Apple pro media apps included); or
-#             verified broken when moved (Orion and Jellyfin both stop running
-#             from a volume even though the launch path is symlinked, and Kagi
-#             Search stops being detected by Safari's extension discovery); or ships
-#             an in-app autoupdater that fails through, or fights, the symlink
-#             (mux, Open WebUI, Signal, Telegram, Super Productivity, and Numi
-#             have all been observed to strand on their old version after a
-#             move; Discord stages a host copy under Application Support and
-#             republishes it at /Applications, replacing the link with a real
-#             bundle).
-#   caution - relies on integration that references its install path or keys
-#             permissions to it (browser native messaging, accessibility/TCC grants,
-#             driver installers, App Store Apple apps, terminals, and the Mozilla
-#             family - Firefox, Thunderbird, Waterfox - whose profiles are keyed
-#             to the install path, so relocation looks like a fresh install).
-#   safe    - self-contained GUI apps with no system integration.
+# avoid   - installs drivers, system/network extensions, root helpers, or launchd services; or patches the system (Apple pro media apps included); or verified broken when moved (Orion and Jellyfin both stop running from a volume even though the launch path is symlinked, and Kagi Search stops being detected by Safari's extension discovery); or ships an in-app autoupdater that fails through, or fights, the symlink (mux, Open WebUI, Signal, Telegram, Super Productivity, and Numi have all been observed to strand on their old version after a move; Discord stages a host copy under Application Support and republishes it at /Applications, replacing the link with a real bundle).
+# caution - relies on integration that references its install path or keys permissions to it (browser native messaging, accessibility/TCC grants, driver installers, App Store Apple apps, terminals, and the Mozilla family - Firefox, Thunderbird, Waterfox - whose profiles are keyed to the install path, so relocation looks like a fresh install).
+# safe    - self-contained GUI apps with no system integration.
 $MoveTiers = [ordered]@{
     safe = @(
         '0 A.D.', 'ABDownloadManager', 'Actions', 'Amazon Kindle', 'Android Studio',
@@ -223,15 +171,12 @@ function Write-Failure { param([string]$Message) Write-Host "$($PSStyle.Foregrou
 function Write-Preview { param([string]$Message) Write-Host "$($PSStyle.Foreground.BrightMagenta)dry  $Message$($PSStyle.Reset)" }
 
 function Write-RemovableVolumeNote {
-    # Printed after library data lands on an external volume: macOS gates app
-    # access to removable volumes behind a TCC permission, so the first launch
-    # may prompt (or fail with EPERM until granted).
+    # Printed after library data lands on an external volume: macOS gates app access to removable volumes behind a TCC permission, so the first launch may prompt (or fail with EPERM until granted).
     Write-Info 'app data now lives on a removable volume - on first launch macOS may ask for "Removable Volumes" access: allow it (System Settings > Privacy & Security > Files & Folders)'
 }
 
 function Invoke-Tool {
-    # Run a native tool with stderr captured into the returned output.
-    # Throws on a non-zero exit unless -Tolerant.
+    # Run a native tool with stderr captured into the returned output. Throws on a non-zero exit unless -Tolerant.
     param(
         [Parameter(Mandatory)] [string]$Name,
         [string[]]$ToolArgs = @(),
@@ -253,11 +198,9 @@ function Invoke-Tool {
 
 function Invoke-Trash {
     # Move paths to the macOS Trash with the built-in /usr/bin/trash (TRASH(8)).
-    # Internal-disk paths are effectively a rename, Finder-style collision
-    # naming applies, and the item stays recoverable until the Trash is emptied.
-    # Returns $true only when every path left its original location. Deletions
-    # of original user data go through here, never plain rm: a trashed item can
-    # be pulled back out.
+    # Internal-disk paths are effectively a rename, Finder-style collision naming applies, and the item stays recoverable until the Trash is emptied.
+    # Returns $true only when every path left its original location.
+    # Deletions of original user data go through here, never plain rm: a trashed item can be pulled back out.
     param([Parameter(Mandatory)] [string[]]$Paths)
     if (-not (Test-Path -LiteralPath '/usr/bin/trash')) {
         Write-Caution "could not move to the Trash: /usr/bin/trash is not available: $($Paths -join ', ')"
@@ -282,8 +225,7 @@ function Resolve-AppName {
 }
 
 function Resolve-AppBundle {
-    # Locate an app bundle by name in the search dirs, or accept a direct path
-    # (~ and relative paths expanded for the direct-path form).
+    # Locate an app bundle by name in the search dirs, or accept a direct path (~ and relative paths expanded for the direct-path form).
     param([Parameter(Mandatory)] [string]$AppFile)
     if ($AppFile -match '/') {
         $AppFile = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($AppFile)
@@ -297,8 +239,7 @@ function Resolve-AppBundle {
 }
 
 function Resolve-AppForUninstall {
-    # Like Resolve-AppBundle, but tolerates a dangling symlink: cleaning up the
-    # link left behind by a broken move is a legitimate reason to uninstall.
+    # Like Resolve-AppBundle, but tolerates a dangling symlink: cleaning up the link left behind by a broken move is a legitimate reason to uninstall.
     param([Parameter(Mandatory)] [string]$AppFile)
     if ($AppFile -match '/') {
         $candidate = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($AppFile)
@@ -324,11 +265,9 @@ function Get-CaskroomPath {
 
 function Get-BrewCaskToken {
     # The Homebrew cask that owns an app bundle, or '' when it is not managed.
-    # Only casks with an install receipt are considered. Homebrew keeps a link
-    # from '<token>/<version>/<App>.app' to the installed bundle, which maps the
-    # common case without shelling out per cask. pkg-based casks leave a
-    # '<token>/<version>/<name>.pkg' instead, so they fall back to the cask's
-    # uninstall/delete paths and the package's installed file list.
+    # Only casks with an install receipt are considered.
+    # Homebrew keeps a link from '<token>/<version>/<App>.app' to the installed bundle, which maps the common case without shelling out per cask.
+    # pkg-based casks leave a '<token>/<version>/<name>.pkg' instead, so they fall back to the cask's uninstall/delete paths and the package's installed file list.
     param([Parameter(Mandatory)] [string]$AppPath)
 
     $caskroom = Get-CaskroomPath
@@ -397,8 +336,7 @@ function Get-InstalledApp {
 }
 
 function Get-MovedApp {
-    # Apps replaced by symlinks into /Volumes - i.e. apps this tool has moved.
-    # Target is a scalar string on some hosts and an array on others, hence the @() wrap.
+    # Apps replaced by symlinks into /Volumes - i.e. apps this tool has moved. Target is a scalar string on some hosts and an array on others, hence the @() wrap.
     foreach ($dir in $SearchDirs) {
         if (-not (Test-Path -LiteralPath $dir)) { continue }
         Get-ChildItem -LiteralPath $dir -Filter *.app | ForEach-Object {
@@ -411,11 +349,9 @@ function Get-MovedApp {
 }
 
 function Get-OrphanedVolumeApp {
-    # Real app bundles in an external volume's Applications dir with no entry at
-    # all in the search dirs - a move whose home symlink was later deleted, or
-    # an app copied to the volume by hand. The missing link is recreated under
-    # /Applications, the system volume's applications folder. Volume-side links
-    # are skipped: they point somewhere else, so they are not a moved bundle.
+    # Real app bundles in an external volume's Applications dir with no entry at all in the search dirs - a move whose home symlink was later deleted, or an app copied to the volume by hand.
+    # The missing link is recreated under /Applications, the system volume's applications folder.
+    # Volume-side links are skipped: they point somewhere else, so they are not a moved bundle.
     $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($volume in @(Get-ExternalVolume)) {
         $appsDir = Join-Path $volume.Mount 'Applications'
@@ -424,8 +360,7 @@ function Get-OrphanedVolumeApp {
             if ($item.LinkType -or -not $item.PSIsContainer) { continue }
             $hasHome = $false
             foreach ($dir in $SearchDirs) {
-                # -Force also finds a dangling home symlink: doctor handles that
-                # as a broken moved app rather than a missing one
+                # -Force also finds a dangling home symlink: doctor handles that as a broken moved app rather than a missing one
                 if (Get-Item -LiteralPath (Join-Path $dir $item.Name) -Force -ErrorAction SilentlyContinue) {
                     $hasHome = $true
                     break
@@ -443,8 +378,7 @@ function Get-OrphanedVolumeApp {
 
 function Get-VolumeDuplicate {
     # The same-named bundle in an external volume's Applications dir, if any.
-    # Used to clean up a duplicate left behind when an app update replaced a
-    # move symlink with a real bundle at the original path.
+    # Used to clean up a duplicate left behind when an app update replaced a move symlink with a real bundle at the original path.
     param([Parameter(Mandatory)] [string]$AppFile)
     foreach ($volume in @(Get-ExternalVolume)) {
         $candidate = Join-Path (Join-Path $volume.Mount 'Applications') $AppFile
@@ -454,8 +388,7 @@ function Get-VolumeDuplicate {
 }
 
 function Get-ExternalVolume {
-    # Mounted volumes under /Volumes that are real df mount points - the startup
-    # volume's /Volumes entry fails the mount-point check, external drives pass it.
+    # Mounted volumes under /Volumes that are real df mount points - the startup volume's /Volumes entry fails the mount-point check, external drives pass it.
     foreach ($entry in Get-ChildItem -LiteralPath '/Volumes' -Directory) {
         $row = df -H $entry.FullName | Select-Object -Skip 1
         if (-not $row) { continue }
@@ -468,8 +401,7 @@ function Get-ExternalVolume {
 }
 
 function Read-Destination {
-    # Ask where the app should go: pick a mounted volume (apps land in its
-    # Applications dir) or type any destination path.
+    # Ask where the app should go: pick a mounted volume (apps land in its Applications dir) or type any destination path.
     if ([Console]::IsInputRedirected) {
         Write-Failure 'no destination given and stdin is not interactive - pass the destination path as an argument.'
         exit 2
@@ -504,55 +436,30 @@ function Show-Usage {
 Usage: pwsh -File ./mac-move-apps.ps1 <command> [arguments] [options]
 
 Commands:
-  move [app] [destination]  Move an app bundle and its ~/Library footprint
-                            (Application Support, Caches, Logs, WebKit,
-                            HTTPStorages, Saved Application State) to external
-                            storage, symlinking both back. With no app, an
-                            interactive multiselect lists every installed app.
-                            Asks where the app(s) should go when the destination
-                            is omitted. The app is a name (aliases supported,
-                            .app suffix optional) or a bundle path. A .app
-                            already at the destination is deduplicated
-                            automatically: the newer copy (version, then last
-                            change) keeps, the stale one goes to the Trash.
-                            Caution and avoid list apps are locked in the
-                            multiselect and refused when named, though a stale
-                            volume duplicate is still cleaned up (app stays local).
-  restore [app]             Move every externally-stored app - or just the named
-                            one - and its ~/Library entries back to the internal
-                            disk. Entries where real data reappeared at home
-                            resolve the same two-copy conflict: identical or
-                            clearly staler copies resolve automatically
-                            (recoverably), divergent copies ask.
+  move [app] [destination]  Move an app bundle and its ~/Library footprint (Application Support, Caches, Logs, WebKit, HTTPStorages, Saved Application State) to external storage, symlinking both back.
+                            With no app, an interactive multiselect lists every installed app.
+                            Asks where the app(s) should go when the destination is omitted.
+                            The app is a name (aliases supported, .app suffix optional) or a bundle path.
+                            A .app already at the destination is deduplicated automatically: the newer copy (version, then last change) keeps, the stale one goes to the Trash.
+                            Caution and avoid list apps are locked in the multiselect and refused when named, though a stale volume duplicate is still cleaned up (app stays local).
+  restore [app]             Move every externally-stored app - or just the named one - and its ~/Library entries back to the internal disk.
+                            Entries where real data reappeared at home resolve the same two-copy conflict: identical or clearly staler copies resolve automatically (recoverably), divergent copies ask.
   list                      Show installed apps categorised by move safety.
-  status                    Show apps already moved to external storage,
-                            including volume bundles missing their home link.
-  link                      Create the missing home symlinks for app bundles
-                            in external volumes' Applications folders.
-  refresh <app>             Refresh the app's macOS registration, Dock, Finder,
-                            and Spotlight for a moved app.
-  doctor                    Audit moved apps for partial or broken relocations,
-                            then fix each in the direction you choose:
-                            complete = recreate a missing bundle link and move
-                            remaining local data to the volume,
-                            revert = move the app back to the internal disk.
-  uninstall <app>           Uninstall a Homebrew-managed app (cask). Refuses
-                            apps Homebrew does not own. A moved app's external
-                            bundle is cleaned up too; app data is kept unless
-                            -Data remove (or you answer yes at the prompt).
+  status                    Show apps already moved to external storage, including volume bundles missing their home link.
+  link                      Create the missing home symlinks for app bundles in external volumes' Applications folders.
+  refresh <app>             Refresh the app's macOS registration, Dock, Finder, and Spotlight for a moved app.
+  doctor                    Audit moved apps for partial or broken relocations, then fix each in the direction you choose: complete = recreate a missing bundle link and move remaining local data to the volume, revert = move the app back to the internal disk.
+  uninstall <app>           Uninstall a Homebrew-managed app (cask).
+                            Refuses apps Homebrew does not own.
+                            A moved app's external bundle is cleaned up too; app data is kept unless -Data remove (or you answer yes at the prompt).
 
 Options:
-  -Force        move: overwrite an existing app at the destination even when
-                it is newer (duplicates normally resolve automatically).
-  -DryRun       restore/uninstall: preview what would move or be removed,
-                change nothing.
+  -Force        move: overwrite an existing app at the destination even when it is newer (duplicates normally resolve automatically).
+  -DryRun       restore/uninstall: preview what would move or be removed, change nothing.
   -Yes          restore/uninstall: skip the confirmation prompt.
-  -ForceRepair  refresh: also clear quarantine and re-sign the app when its
-                signature is broken (a valid original signature is kept intact).
-  -Direction    doctor: 'complete' or 'revert' - apply to every problem app
-                without asking.
-  -Data         uninstall: 'keep' or 'remove' the app's data. Without it, the
-                command asks (non-interactive runs must pass it).
+  -ForceRepair  refresh: also clear quarantine and re-sign the app when its signature is broken (a valid original signature is kept intact).
+  -Direction    doctor: 'complete' or 'revert' - apply to every problem app without asking.
+  -Data         uninstall: 'keep' or 'remove' the app's data. Without it, the command asks (non-interactive runs must pass it).
 
 Examples:
   pwsh -File ./mac-move-apps.ps1 move
@@ -606,8 +513,7 @@ function Show-MovableList {
     Write-Host ''
     Write-Host "$($PSStyle.Bold)selectable (safe + unclassified): $grandCount app(s), $(Format-Size $grandKb)$($PSStyle.Reset)"
     Write-Host 'Caution and avoid apps are locked and cannot be moved; safe apps are recommended.'
-    Write-Host 'Unclassified apps: review before moving - anything with privileged helpers,'
-    Write-Host 'system extensions, or an updater that checks its own path stays put.'
+    Write-Host 'Unclassified apps: review before moving - anything with privileged helpers, system extensions, or an updater that checks its own path stays put.'
 }
 
 function Show-Status {
@@ -630,13 +536,10 @@ function Show-Status {
 }
 
 function Read-MultiChoice {
-    # Full-height arrow-key multiselect, following the input pattern of
-    # bevry-vibes menu.ps1: typed key comparisons, Ctrl+C captured as an ordinary
-    # key, in-place redraw, console state restored in finally. Each entry renders
-    # as a tier-coloured headline (name, size, status) with the paths a move
-    # would relocate listed dimly underneath; locked entries stay single-line.
-    # The footer's selected count and total update on every toggle. Returns the
-    # chosen names (empty = confirmed nothing), or $null when cancelled/aborted.
+    # Full-height arrow-key multiselect, following the input pattern of bevry-vibes menu.ps1: typed key comparisons, Ctrl+C captured as an ordinary key, in-place redraw, console state restored in finally.
+    # Each entry renders as a tier-coloured headline (name, size, status) with the paths a move would relocate listed dimly underneath; locked entries stay single-line.
+    # The footer's selected count and total update on every toggle.
+    # Returns the chosen names (empty = confirmed nothing), or $null when cancelled/aborted.
     param(
         [Parameter(Mandatory)] [pscustomobject[]]$Options,
         [string]$Title = 'Select'
@@ -764,9 +667,7 @@ function Read-MultiChoice {
 }
 
 function Test-AppRunning {
-    # True when a process runs from any of the given paths: apps launch as
-    # "<bundle>/Contents/MacOS/<binary>", so the bundle path with a trailing
-    # slash matches both symlink-launched and volume-launched processes.
+    # True when a process runs from any of the given paths: apps launch as "<bundle>/Contents/MacOS/<binary>", so the bundle path with a trailing slash matches both symlink-launched and volume-launched processes.
     param([Parameter(Mandatory)] [string[]]$Paths)
     foreach ($path in $Paths) {
         $null = pgrep -f ([regex]::Escape("$path/"))
@@ -791,9 +692,8 @@ function Test-AppReadyToMove {
 }
 
 function Get-AppBundleIdentifier {
-    # Read CFBundleIdentifier from an app bundle's Info.plist; '' when unreadable
-    # (no plist, or the read is denied). Direct native call so $LASTEXITCODE is
-    # this scope's, not an inner function's.
+    # Read CFBundleIdentifier from an app bundle's Info.plist; '' when unreadable (no plist, or the read is denied).
+    # Direct native call so $LASTEXITCODE is this scope's, not an inner function's.
     param([Parameter(Mandatory)] [string]$BundlePath)
     $plist = Join-Path $BundlePath 'Contents/Info.plist'
     if (-not (Test-Path -LiteralPath $plist)) { return '' }
@@ -802,9 +702,8 @@ function Get-AppBundleIdentifier {
     return "$id".Trim()
 }
 
-# Port of Mozilla's vendored CityHash v1 (other-licenses/nsis/Contrib/CityHash/cityhash),
-# compiled lazily by Get-MozillaInstallHash. Verified to reproduce the install hashes
-# observed in this machine's Thunderbird profiles.ini.
+# Port of Mozilla's vendored CityHash v1 (other-licenses/nsis/Contrib/CityHash/cityhash), compiled lazily by Get-MozillaInstallHash.
+# Verified to reproduce the install hashes observed in this machine's Thunderbird profiles.ini.
 $CityHashSource = @'
 using System;
 using System.Text;
@@ -938,9 +837,7 @@ public static class CityHash {
 '@
 
 function Get-MozillaProfilesIni {
-    # Mozilla-family apps are detected by their profiles.ini, never by name:
-    # Firefox, Thunderbird, Waterfox, and forks all keep one in
-    # ~/Library/<app>/profiles.ini or ~/Library/Application Support/<app>/profiles.ini.
+    # Mozilla-family apps are detected by their profiles.ini, never by name: Firefox, Thunderbird, Waterfox, and forks all keep one in ~/Library/<app>/profiles.ini or ~/Library/Application Support/<app>/profiles.ini.
     # Returns the path, or nothing when the app is not Mozilla-style.
     param([Parameter(Mandatory)] [string]$AppName)
     foreach ($candidate in @(
@@ -952,11 +849,8 @@ function Get-MozillaProfilesIni {
 }
 
 function Get-MozillaInstallHash {
-    # Mozilla's per-installation identifier: CityHash64 over the UTF-16LE bytes
-    # of the bundle's Contents/MacOS directory path (nsXREDirProvider::GetInstallHash
-    # + GetInstallHash in commonupdatedir.cpp), uppercase hex. This is the <hash>
-    # in profiles.ini's [Install<hash>] sections, so a relocated bundle computes
-    # a different hash and Mozilla apps treat it as a new installation.
+    # Mozilla's per-installation identifier: CityHash64 over the UTF-16LE bytes of the bundle's Contents/MacOS directory path (nsXREDirProvider::GetInstallHash + GetInstallHash in commonupdatedir.cpp), uppercase hex.
+    # This is the <hash> in profiles.ini's [Install<hash>] sections, so a relocated bundle computes a different hash and Mozilla apps treat it as a new installation.
     param([Parameter(Mandatory)] [string]$BundlePath)
     if (-not ('CityHash' -as [type])) {
         Add-Type -TypeDefinition $CityHashSource -Language CSharp
@@ -965,13 +859,10 @@ function Get-MozillaInstallHash {
 }
 
 function Invoke-MozillaRepoint {
-    # After a Mozilla-family app's bundle settles at a new physical path, make the
-    # first launch from there keep the existing profile instead of creating a
-    # fresh one: point the CURRENT install section's Default= at the profile the
-    # app used before the move, in profiles.ini and its sibling installs.ini.
+    # After a Mozilla-family app's bundle settles at a new physical path, make the first launch from there keep the existing profile instead of creating a fresh one: point the CURRENT install section's Default= at the profile the app used before the move, in profiles.ini and its sibling installs.ini.
     # Gate: only apps that actually have a Mozilla-style profiles.ini are touched.
-    # The original is kept once as <ini>.bak-mac-move-apps. Returns $true when a
-    # file was rewritten.
+    # The original is kept once as <ini>.bak-mac-move-apps.
+    # Returns $true when a file was rewritten.
     param(
         [Parameter(Mandatory)] [string]$AppName,
         [Parameter(Mandatory)] [string]$BundlePath
@@ -994,8 +885,7 @@ function Invoke-MozillaRepoint {
         if ($section -match '^Profile\d+$' -and $key -eq 'Path') { $profilePaths[$section] = $value }
         if ($section -match '^Profile\d+$' -and $key -eq 'Default' -and $value -eq '1') { $defaultProfileFlag = $section }
     }
-    # pick the profile to repoint to: the existing profile another install used,
-    # preferring the most recently modified; fall back to the [Profile*] marked default
+    # pick the profile to repoint to: the existing profile another install used, preferring the most recently modified; fall back to the [Profile*] marked default
     $iniDir = Split-Path $iniPath -Parent
     $best = ''
     $bestMtime = [datetime]::MinValue
@@ -1066,10 +956,8 @@ function Invoke-MozillaRepoint {
 }
 
 function Get-AppLibraryRelPath {
-    # The ~/Library-relative paths this tool relocates for an app: the top-level
-    # app-named dir (where Mozilla keeps Thunderbird's data), by bundle name, and
-    # by bundle identifier when one exists. Pure derivation - existence is the
-    # caller's concern - so the menu can show exactly what a move would relocate.
+    # The ~/Library-relative paths this tool relocates for an app: the top-level app-named dir (where Mozilla keeps Thunderbird's data), by bundle name, and by bundle identifier when one exists.
+    # Pure derivation - existence is the caller's concern - so the menu can show exactly what a move would relocate.
     param(
         [Parameter(Mandatory)] [string]$AppName,
         [string]$BundleId = ''
@@ -1088,9 +976,8 @@ function Get-AppLibraryRelPath {
 }
 
 function Get-AppRelocatable {
-    # Everything a move would take off the internal disk for one app: the bundle
-    # plus its still-local ~/Library entries (already-symlinked entries are
-    # already on a volume and are skipped). The menu sizes and previews these.
+    # Everything a move would take off the internal disk for one app: the bundle plus its still-local ~/Library entries (already-symlinked entries are already on a volume and are skipped).
+    # The menu sizes and previews these.
     param([Parameter(Mandatory)] [string]$BundlePath)
     $name = (Split-Path $BundlePath -Leaf) -replace '\.app$', ''
     $paths = @($BundlePath)
@@ -1105,8 +992,7 @@ function Get-AppRelocatable {
 }
 
 function Format-Size {
-    # Human-readable size from du's 1 KiB units, so the byte-constant thresholds
-    # read as their KiB multiples: 1MB of KiB = 1 GiB, 1KB of KiB = 1 MiB.
+    # Human-readable size from du's 1 KiB units, so the byte-constant thresholds read as their KiB multiples: 1MB of KiB = 1 GiB, 1KB of KiB = 1 MiB.
     param([Parameter(Mandatory)] [long]$SizeKb)
     if ($SizeKb -ge 1MB) { return '{0:n1} GB' -f ($SizeKb / 1MB) }
     if ($SizeKb -ge 1KB) { return '{0:n1} MB' -f ($SizeKb / 1KB) }
@@ -1114,9 +1000,8 @@ function Format-Size {
 }
 
 function Get-PathSizeKb {
-    # Total du size in KiB across the given paths; unreadable paths count as 0
-    # (du's stderr is suppressed, so callers treat 0 as 'unknown', never as
-    # measured-empty). Metadata reads only - milliseconds even for multi-GB trees.
+    # Total du size in KiB across the given paths; unreadable paths count as 0 (du's stderr is suppressed, so callers treat 0 as 'unknown', never as measured-empty).
+    # Metadata reads only - milliseconds even for multi-GB trees.
     param([Parameter(Mandatory)] [string[]]$Paths)
     $total = 0L
     foreach ($path in $Paths) {
@@ -1134,8 +1019,7 @@ function Show-TreeTime {
 }
 
 function Get-TreeInfo {
-    # @{ SizeKb; NewestFileEpoch } for a directory tree - metadata reads only,
-    # so it costs seconds even for very large data.
+    # @{ SizeKb; NewestFileEpoch } for a directory tree - metadata reads only, so it costs seconds even for very large data.
     param([Parameter(Mandatory)] [string]$Path)
     $epochs = & find @($Path, '-type', 'f', '-exec', 'stat', '-f', '%m', '{}', '+') 2>$null
     $newest = 0L
@@ -1146,18 +1030,11 @@ function Get-TreeInfo {
 }
 
 function Resolve-DataConflict {
-    # Both a local and a volume copy of one library entry exist. The local side
-    # is the live one - these call sites only run while no symlink is in place,
-    # so the app has been writing to the local copy. Decides which copy keeps:
-    #   the local copy wins automatically only when clearly safe - both sides
-    #   are the same snapshot (last changes within 5 minutes) or the volume
-    #   copy is clearly staler (a day or more behind);
-    #   anything else is divergent, and the choice belongs to the user: the
-    #   volume copy hugely larger (the husk of an old failed removal), newer
-    #   than the live side, or both sides recently active in different ways.
-    #   Interactive runs choose local / volume / skip with sizes, last changes,
-    #   and the live side shown; non-interactive runs are refused with the
-    #   same summary. Returns 'local' | 'volume' | 'skip'.
+    # Both a local and a volume copy of one library entry exist.
+    # The local side is the live one - these call sites only run while no symlink is in place, so the app has been writing to the local copy.
+    # Decides which copy keeps: the local copy wins automatically only when clearly safe - both sides are the same snapshot (last changes within 5 minutes) or the volume copy is clearly staler (a day or more behind); anything else is divergent, and the choice belongs to the user: the volume copy hugely larger (the husk of an old failed removal), newer than the live side, or both sides recently active in different ways.
+    # Interactive runs choose local / volume / skip with sizes, last changes, and the live side shown; non-interactive runs are refused with the same summary.
+    # Returns 'local' | 'volume' | 'skip'.
     param(
         [Parameter(Mandatory)] [string]$LocalPath,
         [Parameter(Mandatory)] [string]$VolumePath,
@@ -1190,12 +1067,10 @@ function Resolve-DataConflict {
 }
 
 function Get-AppSize {
-    # Parallel du over each app's relocatable paths; returns a name-to-KiB hashtable.
-    # du reads only directory metadata, so even multi-GB bundles size in milliseconds.
+    # Parallel du over each app's relocatable paths; returns a name-to-KiB hashtable. du reads only directory metadata, so even multi-GB bundles size in milliseconds.
     param([Parameter(Mandatory)] [pscustomobject[]]$Apps)
     if ($Apps.Count -eq 0) { return @{} }
-    # $LASTEXITCODE is not populated inside -Parallel runspaces, so success is
-    # judged from stdout alone: a bad path leaves du output empty (stderr suppressed)
+    # $LASTEXITCODE is not populated inside -Parallel runspaces, so success is judged from stdout alone: a bad path leaves du output empty (stderr suppressed)
     $rows = $Apps | ForEach-Object -Parallel {
         $kb = 0
         foreach ($path in $_.Paths) {
@@ -1210,21 +1085,12 @@ function Get-AppSize {
 }
 
 function Invoke-LibraryMove {
-    # Relocate the app's ~/Library footprint - the big stuff: Application Support,
-    # Caches, Logs, WebKit, HTTPStorages, Saved Application State - to LibRoot,
-    # symlinking the original locations back. Preferences, Containers, and Group
-    # Containers deliberately stay put: cfprefsd and sandbox path evaluation
-    # misbehave through symlinks. Returns @{ Moved; Failed }.
-    # Failure handling is stage-aware, because each stage leaves a different
-    # state behind - the lesson of the Thunderbird data loss:
-    #   copy  : the original is intact and the destination copy is partial
-    #           rubble - the partial copy is trashed (a same-volume rename on
-    #           the destination's own volume, so it stays recoverable) and no
-    #           symlink steps are suggested: they would point at rubble.
-    #   trash : the original is intact and the copy is complete - the copy is
-    #           kept and the finish-by-hand steps are printed.
-    #   link  : the copy is complete and the original is already in the Trash -
-    #           only the symlink is missing.
+    # Relocate the app's ~/Library footprint - the big stuff: Application Support, Caches, Logs, WebKit, HTTPStorages, Saved Application State - to LibRoot, symlinking the original locations back.
+    # Preferences, Containers, and Group Containers deliberately stay put: cfprefsd and sandbox path evaluation misbehave through symlinks.
+    # Returns @{ Moved; Failed }.
+    # Failure handling is stage-aware, because each stage leaves a different state behind - the lesson of the Thunderbird data loss: copy  : the original is intact and the destination copy is partial rubble - the partial copy is trashed (a same-volume rename on the destination's own volume, so it stays recoverable) and no symlink steps are suggested: they would point at rubble.
+    # trash : the original is intact and the copy is complete - the copy is kept and the finish-by-hand steps are printed.
+    # link  : the copy is complete and the original is already in the Trash - only the symlink is missing.
     # No stage ever deletes a complete copy of the data.
     param(
         [Parameter(Mandatory)] [string]$AppName,
@@ -1240,9 +1106,7 @@ function Invoke-LibraryMove {
         if (-not (Test-Path -LiteralPath $libPath)) { continue }
         if ((Get-Item -LiteralPath $libPath -Force).LinkType) { continue }
         $dest = Join-Path $LibRoot $rel
-        # refuse destinations that overlap the source: trashing the source
-        # would take a copy sitting inside it down too (reachable when the
-        # destination root lives inside ~/Library/<app>)
+        # refuse destinations that overlap the source: trashing the source would take a copy sitting inside it down too (reachable when the destination root lives inside ~/Library/<app>)
         $ordinal = [System.StringComparison]::OrdinalIgnoreCase
         if ($dest.StartsWith("$libPath/", $ordinal) -or $libPath.StartsWith("$dest/", $ordinal)) {
             Write-Caution "~/Library/${rel}: the destination overlaps it - skipping."
@@ -1252,10 +1116,7 @@ function Invoke-LibraryMove {
         try {
             $stage = 'copy'
             [void][System.IO.Directory]::CreateDirectory((Split-Path $dest -Parent))
-            # a leftover at the destination would make ditto merge into it, so
-            # stale files would survive a re-move - when both sides hold data,
-            # Resolve-DataConflict decides which copy keeps (the live/newer one
-            # wins automatically only when clearly safe; divergent copies ask)
+            # a leftover at the destination would make ditto merge into it, so stale files would survive a re-move - when both sides hold data, Resolve-DataConflict decides which copy keeps (the live/newer one wins automatically only when clearly safe; divergent copies ask)
             if (Test-Path -LiteralPath $dest) {
                 $destItem = Get-Item -LiteralPath $dest -Force
                 if ($destItem.LinkType) {
@@ -1268,10 +1129,8 @@ function Invoke-LibraryMove {
                         continue
                     }
                     if ($verdict -eq 'volume') {
-                        # the volume copy is the keeper: the local copy moves to
-                        # the Trash and the link takes its place. Stage 'link':
-                        # the surviving data is complete and local is in the
-                        # Trash, so a failure here means only the link is missing.
+                        # the volume copy is the keeper: the local copy moves to the Trash and the link takes its place.
+                        # Stage 'link': the surviving data is complete and local is in the Trash, so a failure here means only the link is missing.
                         if (-not (Invoke-Trash @($libPath))) {
                             Write-Caution "~/Library/${rel}: could not trash the local copy - nothing was changed, the volume copy is untouched."
                             $failed++
@@ -1292,9 +1151,7 @@ function Invoke-LibraryMove {
             }
             Write-Info "moving ~/Library/$rel"
             Invoke-Tool ditto @($libPath, $dest)
-            # trash the original - recoverable, and a rename rather than a
-            # file-by-file walk, so nothing can race it mid-deletion; library
-            # data is irreplaceable, so a failed trash NEVER falls back to rm
+            # trash the original - recoverable, and a rename rather than a file-by-file walk, so nothing can race it mid-deletion; library data is irreplaceable, so a failed trash NEVER falls back to rm
             $stage = 'trash'
             if (-not (Invoke-Trash @($libPath))) {
                 Write-Caution 'first trash attempt failed - retrying once...'
@@ -1320,15 +1177,13 @@ function Invoke-LibraryMove {
                     }
                 }
                 'trash' {
-                    # the original is intact and the copy is complete - the
-                    # manual steps below are safe to follow
+                    # the original is intact and the copy is complete - the manual steps below are safe to follow
                     Write-Caution "could not finish moving ~/Library/${rel}: $_"
                     Write-Caution "kept the complete copy at $destTilde - to finish by hand:"
                     Write-Caution "  move `"$libPath`" to the Trash, then: ln -s `"$dest`" `"$libPath`""
                 }
                 'link' {
-                    # the copy is complete and the original is already in the
-                    # Trash - only the link is missing
+                    # the copy is complete and the original is already in the Trash - only the link is missing
                     Write-Caution "could not symlink ~/Library/${rel}: $_"
                     Write-Caution "the data is safe at $destTilde and the original is in the Trash - finish by hand:"
                     Write-Caution "  ln -s `"$dest`" `"$libPath`"  (if `"$libPath`" reappeared, move it to the Trash first)"
@@ -1343,17 +1198,10 @@ function Invoke-LibraryMove {
 }
 
 function Invoke-LibraryRestore {
-    # Reverse of Invoke-LibraryMove: walk the app's folder under the volume's
-    # App Library root and bring each entry back to its ~/Library location,
-    # replacing the symlinks left there: ditto home, then trash the volume
-    # original (recoverable, and a same-volume rename on its own volume - macOS
-    # keeps a per-volume .Trashes). The tree holds two shapes: a top-level
-    # entry named after the app is the whole ~/Library/<app> dir (single level);
-    # any other top-level dir is a group (Application Support, Caches, ...) whose
-    # children map to ~/Library/<group>/<child>. Real entries at home are never
-    # clobbered, and a failed copy clears only the partial copy this function
-    # just started writing (home held only our symlink when the entry began), so
-    # a re-run is never blocked by rubble. Returns the number of entries restored.
+    # Reverse of Invoke-LibraryMove: walk the app's folder under the volume's App Library root and bring each entry back to its ~/Library location, replacing the symlinks left there: ditto home, then trash the volume original (recoverable, and a same-volume rename on its own volume - macOS keeps a per-volume .Trashes).
+    # The tree holds two shapes: a top-level entry named after the app is the whole ~/Library/<app> dir (single level); any other top-level dir is a group (Application Support, Caches, ...) whose children map to ~/Library/<group>/<child>.
+    # Real entries at home are never clobbered, and a failed copy clears only the partial copy this function just started writing (home held only our symlink when the entry began), so a re-run is never blocked by rubble.
+    # Returns the number of entries restored.
     param(
         [Parameter(Mandatory)] [string]$AppName,
         [Parameter(Mandatory)] [string]$LibRoot
@@ -1367,9 +1215,7 @@ function Invoke-LibraryRestore {
             if ($existing.LinkType -eq 'SymbolicLink') {
                 Remove-Item -LiteralPath $HomePath -Force
             } else {
-                # both sides hold data - decide which copy keeps (live/newer
-                # wins automatically only when clearly safe; divergent copies
-                # ask local / volume / skip)
+                # both sides hold data - decide which copy keeps (live/newer wins automatically only when clearly safe; divergent copies ask local / volume / skip)
                 $label = $HomePath -replace [regex]::Escape($HOME), '~'
                 $verdict = Resolve-DataConflict -LocalPath $HomePath -VolumePath $VolumeEntry -Label $label
                 if ($verdict -eq 'skip') { return $false }
@@ -1383,9 +1229,7 @@ function Invoke-LibraryRestore {
                         Invoke-Tool ditto @($VolumeEntry, $HomePath)
                     } catch {
                         Write-Caution "could not restore ${label}: $_"
-                        # clear the partial copy just started (home held nothing
-                        # real once the local original was trashed) - the local
-                        # original sits in the Trash and the volume copy is intact
+                        # clear the partial copy just started (home held nothing real once the local original was trashed) - the local original sits in the Trash and the volume copy is intact
                         $null = Invoke-Trash @($HomePath)
                         return $false
                     }
@@ -1409,8 +1253,7 @@ function Invoke-LibraryRestore {
             Invoke-Tool ditto @($VolumeEntry, $HomePath)
         } catch {
             Write-Caution "could not restore ${HomePath}: $_"
-            # home held no real entry when this began, so any partial copy
-            # there is ours - clear it, and the volume original is untouched
+            # home held no real entry when this began, so any partial copy there is ours - clear it, and the volume original is untouched
             $null = Invoke-Trash @($HomePath)
             return $false
         }
@@ -1431,8 +1274,7 @@ function Invoke-LibraryRestore {
             if (-not $item.PSIsContainer) { continue }
             if (& $restoreEntry $item.FullName (Join-Path "$HOME/Library/$($top.Name)" $item.Name)) { $restored++ }
         }
-        # drop the scaffold group dir when this tool emptied it (a .DS_Store
-        # or other straggler keeps it alive - cosmetic either way)
+        # drop the scaffold group dir when this tool emptied it (a .DS_Store or other straggler keeps it alive - cosmetic either way)
         if (-not (Get-ChildItem -LiteralPath $top.FullName -Force -ErrorAction SilentlyContinue)) {
             Remove-Item -LiteralPath $top.FullName -Force -ErrorAction SilentlyContinue
         }
@@ -1444,8 +1286,7 @@ function Invoke-LibraryRestore {
 }
 
 function Get-BundleVersion {
-    # Best-effort bundle version for duplicate resolution: the short version,
-    # then the build version. '' when the plist is unreadable.
+    # Best-effort bundle version for duplicate resolution: the short version, then the build version. '' when the plist is unreadable.
     param([Parameter(Mandatory)] [string]$BundlePath)
     $plist = Join-Path $BundlePath 'Contents/Info.plist'
     if (-not (Test-Path -LiteralPath $plist)) { return '' }
@@ -1457,11 +1298,9 @@ function Get-BundleVersion {
 }
 
 function Compare-BundleFreshness {
-    # Which copy of a duplicated .app is the keeper: 'source' (the local copy
-    # being moved) or 'destination' (the volume copy already there). Versions
-    # decide when both parse; otherwise the bundle's last change does, with the
-    # source winning ties. .app duplication is always resolved automatically -
-    # only duplicated config/data can require asking the user.
+    # Which copy of a duplicated .app is the keeper: 'source' (the local copy being moved) or 'destination' (the volume copy already there).
+    # Versions decide when both parse; otherwise the bundle's last change does, with the source winning ties.
+    # .app duplication is always resolved automatically - only duplicated config/data can require asking the user.
     param(
         [Parameter(Mandatory)] [string]$Source,
         [Parameter(Mandatory)] [string]$Destination
@@ -1482,8 +1321,7 @@ function Compare-BundleFreshness {
 
 function Invoke-BundleMove {
     # Move one resolved, pre-checked bundle into DestDir and symlink it back.
-    # A bundle already at the destination is deduplicated automatically: the
-    # newer copy (version, then last change) keeps, the other goes to the Trash.
+    # A bundle already at the destination is deduplicated automatically: the newer copy (version, then last change) keeps, the other goes to the Trash.
     # Returns $true on success; reports its own failures.
     param(
         [Parameter(Mandatory)] [string]$Src,
@@ -1510,16 +1348,14 @@ function Invoke-BundleMove {
         Write-Failure "destination $DestDir overlaps the source $Src - refusing to move."
         return $false
     }
-    # app data must never move into ~/Library: the library relocation would
-    # then copy and trash trees inside other apps' footprints
+    # app data must never move into ~/Library: the library relocation would then copy and trash trees inside other apps' footprints
     if ($DestDir.StartsWith("$HOME/Library/", $ordinal) -or $DestDir -eq "$HOME/Library") {
         Write-Failure "destination $DestDir is inside ~/Library - refusing to move apps there."
         return $false
     }
 
-    # root-level destinations (a volume root itself) have no sibling spot for
-    # the app's ~/Library data. Case-sensitive on purpose: -ceq, because a
-    # lower-case '/volumes/...' path is a legitimate destination, not /Volumes
+    # root-level destinations (a volume root itself) have no sibling spot for the app's ~/Library data.
+    # Case-sensitive on purpose: -ceq, because a lower-case '/volumes/...' path is a legitimate destination, not /Volumes
     $rootDest = ($destParent -ceq '/' -or $destParent -ceq '/Volumes')
     $useVolumeCopy = $false
 
@@ -1534,8 +1370,7 @@ function Invoke-BundleMove {
                     Invoke-Tool rm @('-rf', $dst)
                 }
             } else {
-                # a duplicate .app is self-resolving: the newest copy keeps and
-                # the stale one goes to the Trash - never ask about this
+                # a duplicate .app is self-resolving: the newest copy keeps and the stale one goes to the Trash - never ask about this
                 $keeper = Compare-BundleFreshness -Source $Src -Destination $dst
                 $sourceVersion = Get-BundleVersion $Src
                 $destinationVersion = Get-BundleVersion $dst
@@ -1555,9 +1390,7 @@ function Invoke-BundleMove {
         }
 
         if (-not $useVolumeCopy) {
-            # refuse moves that cannot fit: a mid-copy disk-full failure is the
-            # classic way relocation tools lose data, and du + df are metadata
-            # reads, so this costs milliseconds even for multi-GB apps
+            # refuse moves that cannot fit: a mid-copy disk-full failure is the classic way relocation tools lose data, and du + df are metadata reads, so this costs milliseconds even for multi-GB apps
             $relocatable = @(Get-AppRelocatable $Src)
             $needKb = Get-PathSizeKb ($rootDest ? @($relocatable[0]) : $relocatable)
             $dfRow = (df -k $DestDir | Select-Object -Skip 1) -split '\s+'
@@ -1587,10 +1420,7 @@ function Invoke-BundleMove {
             Invoke-Tool ditto @($Src, $dst)
         } catch {
             Write-Failure "could not copy the bundle to the volume: $_"
-            # the partial copy is ours and the original is intact; trash it - on
-            # the destination's own volume the Trash is a same-volume rename
-            # (macOS keeps a per-volume .Trashes), so this stays cheap - with an
-            # rm fallback, since a bundle is re-downloadable
+            # the partial copy is ours and the original is intact; trash it - on the destination's own volume the Trash is a same-volume rename (macOS keeps a per-volume .Trashes), so this stays cheap - with an rm fallback, since a bundle is re-downloadable
             if (-not (Invoke-Trash @($dst))) {
                 $null = Invoke-Tool rm @('-rf', $dst) -Tolerant
             }
@@ -1608,9 +1438,7 @@ function Invoke-BundleMove {
             try {
                 Invoke-Tool sudo @('rm', '-rf', $Src)
             } catch {
-                # the volume copy is never deleted here: a half-finished removal
-                # leaves the local copy damaged and the volume copy as the only
-                # complete version
+                # the volume copy is never deleted here: a half-finished removal leaves the local copy damaged and the volume copy as the only complete version
                 Write-Failure "could not remove the local copy: $_"
                 Write-Caution "kept the copy at $dst - move `"$Src`" to the Trash (or rm -rf it), then: ln -s `"$dst`" `"$Src`""
                 return $false
@@ -1628,10 +1456,7 @@ function Invoke-BundleMove {
         return $false
     }
 
-    # clear quarantine (only if ditto carried it over) and keep the ORIGINAL
-    # signature: ad-hoc re-signing replaces the Developer ID and unbinds every
-    # TCC permission the app had (removable volumes, screen capture, ...), so
-    # it is strictly a fallback for a copy that actually broke the signature
+    # clear quarantine (only if ditto carried it over) and keep the ORIGINAL signature: ad-hoc re-signing replaces the Developer ID and unbinds every TCC permission the app had (removable volumes, screen capture, ...), so it is strictly a fallback for a copy that actually broke the signature
     $null = Invoke-Tool xattr @('-d', 'com.apple.quarantine', $dst) -Tolerant
     $verifyOutput = codesign --verify $dst 2>&1
     if ($LASTEXITCODE -ne 0) {
@@ -1650,12 +1475,10 @@ function Invoke-BundleMove {
     Write-Info 're-registering the app with macOS...'
     $null = Invoke-Tool $LsRegister @('-f', $dst) -Tolerant
 
-    # Mozilla-family apps: repoint profiles.ini at the existing profile so the
-    # first launch from the volume does not present a fresh install
+    # Mozilla-family apps: repoint profiles.ini at the existing profile so the first launch from the volume does not present a fresh install
     $null = Invoke-MozillaRepoint -AppName $name -BundlePath $dst
 
-    # relocate the app's ~/Library footprint next to the bundle on the volume;
-    # skipped for root-level destinations, which have no sensible sibling spot
+    # relocate the app's ~/Library footprint next to the bundle on the volume; skipped for root-level destinations, which have no sensible sibling spot
     if (-not $rootDest) {
         $libRoot = Join-Path $destParent "App Library/$name"
         $libMoved = 0
@@ -1677,11 +1500,9 @@ function Invoke-BundleMove {
 }
 
 function Get-AppInventory {
-    # Installed apps enriched with tier, relocatable paths, and sizes - the shared
-    # base for the multiselect and the list output, sorted safe → unlisted →
-    # caution → avoid, then by name. Empty when nothing is installed.
-    # Group-Object keeps the first occurrence per name (search-dir order), so
-    # the same bundle in /Applications and ~/Applications counts once
+    # Installed apps enriched with tier, relocatable paths, and sizes - the shared base for the multiselect and the list output, sorted safe → unlisted → caution → avoid, then by name.
+    # Empty when nothing is installed.
+    # Group-Object keeps the first occurrence per name (search-dir order), so the same bundle in /Applications and ~/Applications counts once
     $installed = @(Get-InstalledApp | Group-Object Name | ForEach-Object { $_.Group[0] })
     if ($installed.Count -eq 0) { return @() }
     $infos = foreach ($app in $installed) {
@@ -1706,8 +1527,7 @@ function Get-AppInventory {
 }
 
 function Invoke-MoveBatch {
-    # move with no app given: multiselect across every installed app, then one
-    # destination for all. Caution and avoid apps show up locked.
+    # move with no app given: multiselect across every installed app, then one destination for all. Caution and avoid apps show up locked.
     if ([Console]::IsInputRedirected) {
         Write-Failure 'no app given and stdin is not interactive - pass an app name and destination, or run in a terminal.'
         exit 2
@@ -1765,8 +1585,7 @@ function Invoke-Move {
     }
     $tier = Get-MoveTier $name
     if ($tier -in 'caution', 'avoid') {
-        # a locked app must stay local, but a stale volume duplicate from an
-        # interrupted/upgraded move is still removable - newest local copy wins
+        # a locked app must stay local, but a stale volume duplicate from an interrupted/upgraded move is still removable - newest local copy wins
         $duplicate = Get-VolumeDuplicate $appFile
         if ($duplicate) {
             if ((Compare-BundleFreshness -Source $src -Destination $duplicate) -eq 'source') {
@@ -1798,13 +1617,9 @@ function Invoke-Move {
 }
 
 function Restore-OneBundle {
-    # Bring one moved bundle back to its home path: remove the home symlink (if
-    # any - doctor's orphaned volume bundles have none), ditto the volume bundle
-    # over, then trash the volume original (recoverable, and a same-volume
-    # rename on the volume). On a copy failure the half-written home copy is
-    # cleared and the home symlink is recreated when one existed, so the volume
-    # copy stays reachable and nothing is lost. Prints the trailing result word
-    # on failure; returns $true when the bundle is back home.
+    # Bring one moved bundle back to its home path: remove the home symlink (if any - doctor's orphaned volume bundles have none), ditto the volume bundle over, then trash the volume original (recoverable, and a same-volume rename on the volume).
+    # On a copy failure the half-written home copy is cleared and the home symlink is recreated when one existed, so the volume copy stays reachable and nothing is lost.
+    # Prints the trailing result word on failure; returns $true when the bundle is back home.
     param(
         [Parameter(Mandatory)] [string]$LinkPath,
         [Parameter(Mandatory)] [string]$TargetPath
@@ -1833,8 +1648,7 @@ function Restore-OneBundle {
 }
 
 function Restore-AppRegistration {
-    # Rebuild macOS's app database so apps stay findable after a move or
-    # restore, and restart Dock and Finder so they pick up the new locations.
+    # Rebuild macOS's app database so apps stay findable after a move or restore, and restart Dock and Finder so they pick up the new locations.
     Write-Info 'refreshing the macOS app database, Dock, and Finder...'
     $null = Invoke-Tool $LsRegister @('-kill', '-r', '-domain', 'local', '-domain', 'system', '-domain', 'user') -Tolerant
     $null = Invoke-Tool killall @('Dock') -Tolerant
@@ -1842,9 +1656,7 @@ function Restore-AppRegistration {
 }
 
 function Restore-OneMovedApp {
-    # Restore one moved app: bundle home, then its ~/Library entries, then the
-    # Mozilla profile repoint. Prints its own progress; returns 'restored',
-    # 'failed', or 'skipped'.
+    # Restore one moved app: bundle home, then its ~/Library entries, then the Mozilla profile repoint. Prints its own progress; returns 'restored', 'failed', or 'skipped'.
     param([Parameter(Mandatory)] [pscustomobject]$App)
     Write-Host -NoNewline "  restoring $($App.Name)... "
     if (-not (Test-Path -LiteralPath $App.Target)) {
@@ -1860,13 +1672,11 @@ function Restore-OneMovedApp {
         Write-Host 'skipped - the app is running; quit it completely and re-run'
         return 'skipped'
     }
-    # Restore-OneBundle prints the trailing 'failed' word itself; nothing
-    # is ever deleted on failure - the volume copy stays reachable
+    # Restore-OneBundle prints the trailing 'failed' word itself; nothing is ever deleted on failure - the volume copy stays reachable
     if (-not (Restore-OneBundle -LinkPath $App.LinkPath -TargetPath $App.Target)) {
         return 'failed'
     }
-    # bring the app's ~/Library entries back from the volume's App Library;
-    # a library failure never fails the restored bundle itself
+    # bring the app's ~/Library entries back from the volume's App Library; a library failure never fails the restored bundle itself
     $libRoot = Join-Path (Split-Path (Split-Path $App.Target -Parent) -Parent) "App Library/$($App.Name)"
     $libRestored = 0
     try {
@@ -1874,18 +1684,15 @@ function Restore-OneMovedApp {
     } catch {
         Write-Caution "  could not restore ~/Library entries for $($App.Name): $_"
     }
-    # the bundle lives at its home path again - repoint Mozilla profiles.ini
-    # at the home install hash, or the next launch presents a fresh profile
+    # the bundle lives at its home path again - repoint Mozilla profiles.ini at the home install hash, or the next launch presents a fresh profile
     $null = Invoke-MozillaRepoint -AppName $App.Name -BundlePath $App.LinkPath
     Write-Host "done$(($libRestored -gt 0) ? " (+$libRestored ~/Library entries)" : '')"
     return 'restored'
 }
 
 function Get-HalfRestoredApp {
-    # Detect a half-finished restore: the app's bundle is back home as a real
-    # folder, but some of its ~/Library entries are still symlinks into a
-    # volume's App Library (a restore that was interrupted partway, e.g. by a
-    # permission denial). Returns the moved-app shape plus LibRoot, or $null.
+    # Detect a half-finished restore: the app's bundle is back home as a real folder, but some of its ~/Library entries are still symlinks into a volume's App Library (a restore that was interrupted partway, e.g. by a permission denial).
+    # Returns the moved-app shape plus LibRoot, or $null.
     param([Parameter(Mandatory)] [string]$Name)
     $homeBundle = $null
     foreach ($dir in $SearchDirs) {
@@ -1922,8 +1729,7 @@ function Get-HalfRestoredApp {
 }
 
 function Invoke-RestoreHalf {
-    # Finish a half-restored app: bring the still-linked ~/Library entries
-    # home and retire the leftover volume bundle copy.
+    # Finish a half-restored app: bring the still-linked ~/Library entries home and retire the leftover volume bundle copy.
     param([Parameter(Mandatory)] [pscustomobject]$Half)
     $name = $Half.Name
     if ($DryRun) {
@@ -1965,9 +1771,7 @@ function Invoke-RestoreHalf {
 }
 
 function Invoke-RestoreOne {
-    # restore <app>: bring one named app back to the internal disk - either a
-    # currently-moved app, or a half-finished restore (bundle already home,
-    # data still linked to the volume).
+    # restore <app>: bring one named app back to the internal disk - either a currently-moved app, or a half-finished restore (bundle already home, data still linked to the volume).
     $appFile = Resolve-AppName $AppName
     $name = (Split-Path $appFile -Leaf) -replace '\.app$', ''
     $app = @(Get-MovedApp) | Where-Object Name -eq $name | Select-Object -First 1
@@ -2052,11 +1856,10 @@ function Invoke-Restore {
 }
 
 function Get-LibraryOrphan {
-    # Volume-side ~/Library entries for an app whose home path is gone. A
-    # top-level entry named after the app is a whole ~/Library/<app> dir;
-    # anything else is a group whose children map to
-    # ~/Library/<group>/<child>. Returns Home, Volume, and Rel (the
-    # ~/Library-relative label). Existence of the home side is the check.
+    # Volume-side ~/Library entries for an app whose home path is gone.
+    # A top-level entry named after the app is a whole ~/Library/<app> dir; anything else is a group whose children map to ~/Library/<group>/<child>.
+    # Returns Home, Volume, and Rel (the ~/Library-relative label).
+    # Existence of the home side is the check.
     param(
         [Parameter(Mandatory)] [string]$AppName,
         [Parameter(Mandatory)] [string]$LibRoot
@@ -2083,14 +1886,8 @@ function Get-LibraryOrphan {
 }
 
 function Get-MoveAudit {
-    # Audit every moved app for partial or broken relocations and return one
-    # record per problem app (healthy apps are omitted). A partial move is data
-    # the current candidate set would relocate but that stayed local (typical
-    # for apps moved before the candidate set grew, e.g. Mozilla's top-level
-    # ~/Library/<app> dir); also caught: dangling bundle or library symlinks,
-    # volume entries orphaned from their home link, app bundles sitting on a
-    # volume with no home link at all, and moved apps now on the locked tiers
-    # (the Mozilla fresh-profile trap).
+    # Audit every moved app for partial or broken relocations and return one record per problem app (healthy apps are omitted).
+    # A partial move is data the current candidate set would relocate but that stayed local (typical for apps moved before the candidate set grew, e.g. Mozilla's top-level ~/Library/<app> dir); also caught: dangling bundle or library symlinks, volume entries orphaned from their home link, app bundles sitting on a volume with no home link at all, and moved apps now on the locked tiers (the Mozilla fresh-profile trap).
     $records = @()
     foreach ($app in @(Get-MovedApp)) {
         $name = $app.Name
@@ -2157,9 +1954,7 @@ function Get-MoveAudit {
         }
     }
 
-    # app bundles only on a volume: their home symlink vanished entirely, so
-    # Get-MovedApp cannot see them. complete recreates the link; revert copies
-    # the bundle back home.
+    # app bundles only on a volume: their home symlink vanished entirely, so Get-MovedApp cannot see them. complete recreates the link; revert copies the bundle back home.
     foreach ($orphan in @(Get-OrphanedVolumeApp)) {
         $name = $orphan.Name
         $libRoot = Join-Path (Split-Path (Split-Path $orphan.Target -Parent) -Parent) "App Library/$name"
@@ -2192,10 +1987,7 @@ function Get-MoveAudit {
 }
 
 function Invoke-Doctor {
-    # Show every partial or broken relocation, then fix each app in the chosen
-    # direction: complete recreates a missing bundle link, moves the remaining
-    # local data to the volume, and links orphaned volume entries home; revert
-    # brings the bundle and every volume entry back to the internal disk.
+    # Show every partial or broken relocation, then fix each app in the chosen direction: complete recreates a missing bundle link, moves the remaining local data to the volume, and links orphaned volume entries home; revert brings the bundle and every volume entry back to the internal disk.
     # Per-app prompt unless -Direction is given.
     if ($Direction -and $Direction -notin 'complete', 'revert') {
         Write-Failure "-Direction must be 'complete' or 'revert' (got '$Direction')."
@@ -2261,8 +2053,7 @@ function Invoke-Doctor {
                     $skipped++
                     continue
                 }
-                # refuse completions that cannot fit: a mid-copy disk-full
-                # failure is the classic way relocation tools lose data
+                # refuse completions that cannot fit: a mid-copy disk-full failure is the classic way relocation tools lose data
                 if ($record.Partial.Count -gt 0) {
                     $needKb = ($record.Partial | Measure-Object -Property SizeKb -Sum).Sum
                     $dfRow = (df -k $record.Target | Select-Object -Skip 1) -split '\s+'
@@ -2292,8 +2083,7 @@ function Invoke-Doctor {
                     $null = Invoke-Tool ln @('-s', $orphan.Volume, $orphan.Home)
                     $libMoved++
                 }
-                # Mozilla-family apps: repoint profiles.ini at the existing profile so
-                # the next launch from the volume keeps it instead of starting fresh
+                # Mozilla-family apps: repoint profiles.ini at the existing profile so the next launch from the volume keeps it instead of starting fresh
                 $null = Invoke-MozillaRepoint -AppName $record.Name -BundlePath $record.Target
                 if ($libFailed -gt 0) {
                     Write-Caution "$($record.Name): completed with $libFailed library failure(s) - see warnings above; no original data was deleted."
@@ -2336,9 +2126,7 @@ function Invoke-Doctor {
                 }
                 foreach ($dangling in $record.Broken) { Remove-Item -LiteralPath $dangling -Force -ErrorAction SilentlyContinue }
                 $libRestored = Invoke-LibraryRestore -AppName $record.Name -LibRoot $record.LibRoot
-                # the bundle is back at its home path - repoint Mozilla profiles.ini
-                # at the home install hash, so the next launch from /Applications
-                # keeps the existing profile instead of starting fresh
+                # the bundle is back at its home path - repoint Mozilla profiles.ini at the home install hash, so the next launch from /Applications keeps the existing profile instead of starting fresh
                 $null = Invoke-MozillaRepoint -AppName $record.Name -BundlePath $record.Link
                 Write-Info "$($record.Name): reverted$(($libRestored -gt 0) ? " (+$libRestored ~/Library entries)" : '')."
                 $fixed++
@@ -2359,10 +2147,8 @@ function Invoke-Doctor {
 }
 
 function Invoke-Link {
-    # link: create missing home symlinks for app bundles sitting in an external
-    # volume's Applications dir. A focused, non-interactive repair for bundles
-    # copied to a volume by hand (or whose home link was deleted); doctor offers
-    # the same repair as its complete direction, plus revert.
+    # link: create missing home symlinks for app bundles sitting in an external volume's Applications dir.
+    # A focused, non-interactive repair for bundles copied to a volume by hand (or whose home link was deleted); doctor offers the same repair as its complete direction, plus revert.
     $orphans = @(Get-OrphanedVolumeApp)
     if ($orphans.Count -eq 0) {
         Write-Info 'no volume app bundles are missing a home link - nothing to link.'
@@ -2409,8 +2195,7 @@ function Invoke-Refresh {
     $null = Invoke-Tool $LsRegister @('-f', $realPath) -Tolerant
 
     if ($ForceRepair) {
-        # same policy as move: keep a valid original signature; re-signing is
-        # a fallback, because an ad-hoc signature unbinds existing TCC grants
+        # same policy as move: keep a valid original signature; re-signing is a fallback, because an ad-hoc signature unbinds existing TCC grants
         $null = Invoke-Tool xattr @('-d', 'com.apple.quarantine', $realPath) -Tolerant
         $verifyOutput = codesign --verify $realPath 2>&1
         if ($LASTEXITCODE -ne 0) {
@@ -2438,10 +2223,9 @@ function Invoke-Refresh {
 }
 
 function Invoke-Uninstall {
-    # uninstall <app>: Homebrew-managed apps only. Refuses anything without a
-    # cask receipt, so this never half-removes an app the tool cannot reinstall.
-    # The cask owns the bundle; this tool owns what it adds on top - the volume
-    # copy of a moved app, and (with data removal) its 'App Library' tree.
+    # uninstall <app>: Homebrew-managed apps only.
+    # Refuses anything without a cask receipt, so this never half-removes an app the tool cannot reinstall.
+    # The cask owns the bundle; this tool owns what it adds on top - the volume copy of a moved app, and (with data removal) its 'App Library' tree.
     if (-not $AppName) { Show-Usage }
     $appFile = Resolve-AppName $AppName
     $path = Resolve-AppForUninstall $appFile
@@ -2457,8 +2241,7 @@ function Invoke-Uninstall {
         exit 1
     }
 
-    # The move state decides what else has to go: brew removes the /Applications
-    # link but never the bundle on the volume, and never the relocated data.
+    # The move state decides what else has to go: brew removes the /Applications link but never the bundle on the volume, and never the relocated data.
     $item = Get-Item -LiteralPath $path -Force
     $linkTarget = ($item.LinkType -eq 'SymbolicLink' -and $item.Target) ? @($item.Target)[0] : $null
     $volumeMount = ($linkTarget -and $linkTarget -match '^(/Volumes/[^/]+)/Applications/') ? $Matches[1] : $null
@@ -2466,8 +2249,7 @@ function Invoke-Uninstall {
     $appLibraryRoot = $volumeMount ? (Join-Path (Join-Path $volumeMount 'App Library') $name) : $null
     $appLibraryExists = $appLibraryRoot -and (Test-Path -LiteralPath $appLibraryRoot)
 
-    # Data choice: explicit -Data wins; otherwise ask. A redirected stdin must
-    # pass it, so an unattended run can never silently delete data.
+    # Data choice: explicit -Data wins; otherwise ask. A redirected stdin must pass it, so an unattended run can never silently delete data.
     $removeData = $null
     if ($Data -eq 'remove') { $removeData = $true }
     if ($Data -eq 'keep') { $removeData = $false }
@@ -2549,9 +2331,8 @@ function Invoke-Uninstall {
         }
     }
     if ($removeData) {
-        # Drop the ~/Library links that pointed into the removed tree so no
-        # dangling shortcuts stay behind. Only links are removed here: real
-        # local data is never touched (brew's zap owns that).
+        # Drop the ~/Library links that pointed into the removed tree so no dangling shortcuts stay behind.
+        # Only links are removed here: real local data is never touched (brew's zap owns that).
         foreach ($rel in (Get-AppLibraryRelPath -AppName $name -BundleId $bundleId)) {
             $libPath = Join-Path "$HOME/Library" $rel
             $libItem = Get-Item -LiteralPath $libPath -Force -ErrorAction SilentlyContinue
