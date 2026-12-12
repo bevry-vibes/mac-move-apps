@@ -39,13 +39,17 @@
                                  (recoverably), divergent copies ask which to keep.
       list                       Show installed apps categorised by how safe they
                                  are to move, with sizes and totals.
-      status                     Show apps already moved to external storage.
+      status                     Show apps already moved to external storage,
+                                 including volume bundles missing their home link.
+      link                       Create the missing home symlinks for app bundles
+                                 in external volumes' Applications folders.
       doctor                     Audit moved apps for partial or broken relocations
-                                 (data left behind, dangling links, volume orphans,
-                                 locked-tier apps like the Mozilla family), then fix
-                                 each in the direction you choose: complete moves
-                                 remaining local data to the volume, revert moves
-                                 the app back to the internal disk.
+                                 (data left behind, dangling links, app bundles on a
+                                 volume with no home link, locked-tier apps like the
+                                 Mozilla family), then fix each in the direction you
+                                 choose: complete recreates a missing bundle link and
+                                 moves remaining local data to the volume, revert
+                                 moves the app back to the internal disk.
       refresh <app>              Re-register an app with LaunchServices and refresh
                                  Dock, Finder, and Spotlight; -ForceRepair also
                                  clears quarantine and re-signs the app only when
@@ -406,6 +410,37 @@ function Get-MovedApp {
     }
 }
 
+function Get-OrphanedVolumeApp {
+    # Real app bundles in an external volume's Applications dir with no entry at
+    # all in the search dirs - a move whose home symlink was later deleted, or
+    # an app copied to the volume by hand. The missing link is recreated under
+    # /Applications, the system volume's applications folder. Volume-side links
+    # are skipped: they point somewhere else, so they are not a moved bundle.
+    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($volume in @(Get-ExternalVolume)) {
+        $appsDir = Join-Path $volume.Mount 'Applications'
+        if (-not (Test-Path -LiteralPath $appsDir)) { continue }
+        foreach ($item in @(Get-ChildItem -LiteralPath $appsDir -Filter *.app -Force -ErrorAction SilentlyContinue)) {
+            if ($item.LinkType -or -not $item.PSIsContainer) { continue }
+            $hasHome = $false
+            foreach ($dir in $SearchDirs) {
+                # -Force also finds a dangling home symlink: doctor handles that
+                # as a broken moved app rather than a missing one
+                if (Get-Item -LiteralPath (Join-Path $dir $item.Name) -Force -ErrorAction SilentlyContinue) {
+                    $hasHome = $true
+                    break
+                }
+            }
+            if ($hasHome -or -not $seen.Add($item.Name)) { continue }
+            [pscustomobject]@{
+                Name   = $item.Name -replace '\.app$', ''
+                Home   = Join-Path $SearchDirs[0] $item.Name
+                Target = $item.FullName
+            }
+        }
+    }
+}
+
 function Get-VolumeDuplicate {
     # The same-named bundle in an external volume's Applications dir, if any.
     # Used to clean up a duplicate left behind when an app update replaced a
@@ -490,12 +525,16 @@ Commands:
                             clearly staler copies resolve automatically
                             (recoverably), divergent copies ask.
   list                      Show installed apps categorised by move safety.
-  status                    Show apps already moved to external storage.
+  status                    Show apps already moved to external storage,
+                            including volume bundles missing their home link.
+  link                      Create the missing home symlinks for app bundles
+                            in external volumes' Applications folders.
   refresh <app>             Refresh the app's macOS registration, Dock, Finder,
                             and Spotlight for a moved app.
   doctor                    Audit moved apps for partial or broken relocations,
                             then fix each in the direction you choose:
-                            complete = move remaining local data to the volume,
+                            complete = recreate a missing bundle link and move
+                            remaining local data to the volume,
                             revert = move the app back to the internal disk.
   uninstall <app>           Uninstall a Homebrew-managed app (cask). Refuses
                             apps Homebrew does not own. A moved app's external
@@ -520,6 +559,7 @@ Examples:
   pwsh -File ./mac-move-apps.ps1 move 'Visual Studio Code'
   pwsh -File ./mac-move-apps.ps1 move Motrix /Volumes/Scratchpad/Applications
   pwsh -File ./mac-move-apps.ps1 restore -DryRun
+  pwsh -File ./mac-move-apps.ps1 link
   pwsh -File ./mac-move-apps.ps1 doctor
   pwsh -File ./mac-move-apps.ps1 doctor -Direction revert
   pwsh -File ./mac-move-apps.ps1 refresh IINA -ForceRepair
@@ -572,12 +612,21 @@ function Show-MovableList {
 
 function Show-Status {
     $moved = @(Get-MovedApp)
-    if ($moved.Count -eq 0) {
+    $orphans = @(Get-OrphanedVolumeApp)
+    if ($moved.Count -eq 0 -and $orphans.Count -eq 0) {
         Write-Info 'no apps are symlinked to external storage - everything is on the internal disk.'
         return
     }
-    $moved | Format-Table Name, LinkPath, Target -AutoSize | Out-String | Write-Host
-    Write-Info "$($moved.Count) app(s) living on external storage."
+    if ($moved.Count -gt 0) {
+        $moved | Format-Table Name, LinkPath, Target -AutoSize | Out-String | Write-Host
+        Write-Info "$($moved.Count) app(s) living on external storage."
+    }
+    if ($orphans.Count -gt 0) {
+        Write-Host ''
+        Write-Caution "$($orphans.Count) app bundle(s) sit on a volume without a home link:"
+        $orphans | Format-Table Name, Home, Target -AutoSize | Out-String | Write-Host
+        Write-Info "run 'link' to create the missing home symlinks, or doctor to link or bring them home."
+    }
 }
 
 function Read-MultiChoice {
@@ -1749,26 +1798,29 @@ function Invoke-Move {
 }
 
 function Restore-OneBundle {
-    # Bring one moved bundle back to its home path: remove the home symlink,
-    # ditto the volume bundle over, then trash the volume original (recoverable,
-    # and a same-volume rename on the volume). On a copy failure the
-    # half-written home copy is cleared and the home symlink is recreated, so
-    # the volume copy stays reachable and nothing is lost. Prints the trailing
-    # result word on failure; returns $true when the bundle is back home.
+    # Bring one moved bundle back to its home path: remove the home symlink (if
+    # any - doctor's orphaned volume bundles have none), ditto the volume bundle
+    # over, then trash the volume original (recoverable, and a same-volume
+    # rename on the volume). On a copy failure the half-written home copy is
+    # cleared and the home symlink is recreated when one existed, so the volume
+    # copy stays reachable and nothing is lost. Prints the trailing result word
+    # on failure; returns $true when the bundle is back home.
     param(
         [Parameter(Mandatory)] [string]$LinkPath,
         [Parameter(Mandatory)] [string]$TargetPath
     )
+    $linkItem = Get-Item -LiteralPath $LinkPath -Force -ErrorAction SilentlyContinue
+    $hadLink = $linkItem -and $linkItem.LinkType -eq 'SymbolicLink'
     try {
-        # the symlink only - the caller verified the home path is still a link
-        Remove-Item -LiteralPath $LinkPath
+        # a real home entry is never removed here - the caller reports that case
+        if ($hadLink) { Remove-Item -LiteralPath $LinkPath }
         Invoke-Tool ditto @($TargetPath, $LinkPath)
     } catch {
         Write-Host 'failed'
         Write-Caution "  could not restore the bundle: $_"
         $left = Get-Item -LiteralPath $LinkPath -Force -ErrorAction SilentlyContinue
         if ($left -and -not $left.LinkType) { $null = Invoke-Trash @($LinkPath) }
-        if (-not (Test-Path -LiteralPath $LinkPath)) {
+        if ($hadLink -and -not (Test-Path -LiteralPath $LinkPath)) {
             $null = Invoke-Tool ln @('-s', $TargetPath, $LinkPath) -Tolerant
         }
         return $false
@@ -1999,14 +2051,46 @@ function Invoke-Restore {
     if ($failed -gt 0) { exit 1 }
 }
 
+function Get-LibraryOrphan {
+    # Volume-side ~/Library entries for an app whose home path is gone. A
+    # top-level entry named after the app is a whole ~/Library/<app> dir;
+    # anything else is a group whose children map to
+    # ~/Library/<group>/<child>. Returns Home, Volume, and Rel (the
+    # ~/Library-relative label). Existence of the home side is the check.
+    param(
+        [Parameter(Mandatory)] [string]$AppName,
+        [Parameter(Mandatory)] [string]$LibRoot
+    )
+    $orphans = @()
+    foreach ($top in @(Get-ChildItem -LiteralPath $LibRoot -Force -ErrorAction SilentlyContinue)) {
+        if (-not $top.PSIsContainer) { continue }
+        if ($top.Name -eq $AppName) {
+            $homePath = Join-Path "$HOME/Library" $top.Name
+            if (-not (Test-Path -LiteralPath $homePath)) {
+                $orphans += [pscustomobject]@{ Home = $homePath; Volume = $top.FullName; Rel = $top.Name }
+            }
+            continue
+        }
+        foreach ($entry in @(Get-ChildItem -LiteralPath $top.FullName -Force -ErrorAction SilentlyContinue)) {
+            if (-not $entry.PSIsContainer) { continue }
+            $homePath = Join-Path "$HOME/Library/$($top.Name)" $entry.Name
+            if (-not (Test-Path -LiteralPath $homePath)) {
+                $orphans += [pscustomobject]@{ Home = $homePath; Volume = $entry.FullName; Rel = "$($top.Name)/$($entry.Name)" }
+            }
+        }
+    }
+    return $orphans
+}
+
 function Get-MoveAudit {
     # Audit every moved app for partial or broken relocations and return one
     # record per problem app (healthy apps are omitted). A partial move is data
     # the current candidate set would relocate but that stayed local (typical
     # for apps moved before the candidate set grew, e.g. Mozilla's top-level
     # ~/Library/<app> dir); also caught: dangling bundle or library symlinks,
-    # volume entries orphaned from their home link, and moved apps now on the
-    # locked tiers (the Mozilla fresh-profile trap).
+    # volume entries orphaned from their home link, app bundles sitting on a
+    # volume with no home link at all, and moved apps now on the locked tiers
+    # (the Mozilla fresh-profile trap).
     $records = @()
     foreach ($app in @(Get-MovedApp)) {
         $name = $app.Name
@@ -2040,25 +2124,10 @@ function Get-MoveAudit {
                 }
             }
 
-            # volume side: entries whose home path vanished entirely; a top-level
-            # entry named after the app is a whole ~/Library/<app> dir, anything
-            # else is a group whose children map to ~/Library/<group>/<child>
-            foreach ($top in @(Get-ChildItem -LiteralPath $libRoot -Force -ErrorAction SilentlyContinue)) {
-                if (-not $top.PSIsContainer) { continue }
-                if ($top.Name -eq $name) {
-                    $homePath = Join-Path "$HOME/Library" $top.Name
-                    if (Test-Path -LiteralPath $homePath) { continue }
-                    $orphans += [pscustomobject]@{ Home = $homePath; Volume = $top.FullName }
-                    $problems += "on the volume without a home link: ~/Library/$($top.Name)"
-                    continue
-                }
-                foreach ($entry in @(Get-ChildItem -LiteralPath $top.FullName -Force -ErrorAction SilentlyContinue)) {
-                    if (-not $entry.PSIsContainer) { continue }
-                    $homePath = Join-Path "$HOME/Library/$($top.Name)" $entry.Name
-                    if (Test-Path -LiteralPath $homePath) { continue }
-                    $orphans += [pscustomobject]@{ Home = $homePath; Volume = $entry.FullName }
-                    $problems += "on the volume without a home link: ~/Library/$($top.Name)/$($entry.Name)"
-                }
+            # volume side: library entries whose home path vanished entirely
+            foreach ($orphan in @(Get-LibraryOrphan -AppName $name -LibRoot $libRoot)) {
+                $orphans += $orphan
+                $problems += "on the volume without a home link: ~/Library/$($orphan.Rel)"
             }
 
             $tier = Get-MoveTier $name
@@ -2074,27 +2143,60 @@ function Get-MoveAudit {
         }
         if ($problems.Count -gt 0) {
             $records += [pscustomobject]@{
-                Name     = $name
-                Link     = $app.LinkPath
-                Target   = $app.Target
-                LibRoot  = Join-Path (Split-Path (Split-Path $app.Target -Parent) -Parent) "App Library/$name"
-                Problems = $problems
-                Partial  = $partial
-                Orphans  = $orphans
-                Broken   = $broken
-                Tier     = Get-MoveTier $name
+                Name         = $name
+                Link         = $app.LinkPath
+                Target       = $app.Target
+                LibRoot      = Join-Path (Split-Path (Split-Path $app.Target -Parent) -Parent) "App Library/$name"
+                Problems     = $problems
+                Partial      = $partial
+                Orphans      = $orphans
+                Broken       = $broken
+                Tier         = Get-MoveTier $name
+                OrphanBundle = $false
             }
         }
     }
+
+    # app bundles only on a volume: their home symlink vanished entirely, so
+    # Get-MovedApp cannot see them. complete recreates the link; revert copies
+    # the bundle back home.
+    foreach ($orphan in @(Get-OrphanedVolumeApp)) {
+        $name = $orphan.Name
+        $libRoot = Join-Path (Split-Path (Split-Path $orphan.Target -Parent) -Parent) "App Library/$name"
+        $problems = @("on the volume without a home link: $($orphan.Home)")
+        $orphans = @()
+        foreach ($libraryOrphan in @(Get-LibraryOrphan -AppName $name -LibRoot $libRoot)) {
+            $orphans += $libraryOrphan
+            $problems += "on the volume without a home link: ~/Library/$($libraryOrphan.Rel)"
+        }
+        $tier = Get-MoveTier $name
+        if ($tier -in 'caution', 'avoid') {
+            $problems += "on the $tier list while on the volume - the app is locked because relocation breaks it; revert restores the original install path"
+        }
+        $records += [pscustomobject]@{
+            Name         = $name
+            Link         = $orphan.Home
+            Target       = $orphan.Target
+            LibRoot      = $libRoot
+            Problems     = $problems
+            Partial      = @()
+            Orphans      = $orphans
+            Broken       = @()
+            Tier         = $tier
+            OrphanBundle = $true
+        }
+    }
+
     # no comma-wrap: the caller collects with @(), and a comma here would nest
     return $records
 }
 
 function Invoke-Doctor {
     # Show every partial or broken relocation, then fix each app in the chosen
-    # direction: complete moves the remaining local data to the volume and links
-    # orphaned volume entries home; revert brings the bundle and every volume
-    # entry back to the internal disk. Per-app prompt unless -Direction is given.
+    # direction: complete recreates a missing bundle link, moves the remaining
+    # local data to the volume, and links orphaned volume entries home; revert
+    # brings the bundle and every volume entry back to the internal disk.
+    # Per-app prompt unless -Direction is given.
     if ($Direction -and $Direction -notin 'complete', 'revert') {
         Write-Failure "-Direction must be 'complete' or 'revert' (got '$Direction')."
         exit 2
@@ -2112,6 +2214,9 @@ function Invoke-Doctor {
         if ($record.Partial.Count -gt 0) {
             $sum = ($record.Partial | Measure-Object -Property SizeKb -Sum).Sum
             Write-Host "  completing would move $(Format-Size $sum) to the volume"
+        }
+        if ($record.OrphanBundle) {
+            Write-Host "  completing recreates the home link: $($record.Link)"
         }
         if ($record.Tier -in 'caution', 'avoid') {
             Write-Caution '  reverting restores the original install path - the safe fix for a locked app;'
@@ -2168,6 +2273,13 @@ function Invoke-Doctor {
                         continue
                     }
                 }
+                if ($record.OrphanBundle) {
+                    Write-Info "creating the missing home link for $($record.Name)..."
+                    $null = [System.IO.Directory]::CreateDirectory((Split-Path $record.Link -Parent))
+                    $null = Invoke-Tool ln @('-s', $record.Target, $record.Link)
+                    $null = Invoke-Tool $LsRegister @('-f', $record.Target) -Tolerant
+                    $null = Invoke-Tool mdimport @($record.Target) -Tolerant
+                }
                 $libMoved = 0
                 $libFailed = 0
                 if ($record.Partial.Count -gt 0) {
@@ -2185,6 +2297,8 @@ function Invoke-Doctor {
                 $null = Invoke-MozillaRepoint -AppName $record.Name -BundlePath $record.Target
                 if ($libFailed -gt 0) {
                     Write-Caution "$($record.Name): completed with $libFailed library failure(s) - see warnings above; no original data was deleted."
+                } elseif ($record.OrphanBundle) {
+                    Write-Info "$($record.Name): linked $($record.Link) -> $($record.Target)$(($libMoved -gt 0) ? " (+$libMoved ~/Library entries)" : '')."
                 } else {
                     Write-Info "$($record.Name): completed$(($libMoved -gt 0) ? " (+$libMoved ~/Library entries)" : '')."
                 }
@@ -2193,7 +2307,9 @@ function Invoke-Doctor {
             } else {
                 # revert: bundle first, then library entries, then clean dangling links
                 $linkItem = Get-Item -LiteralPath $record.Link -Force -ErrorAction SilentlyContinue
-                if (-not $linkItem -or $linkItem.LinkType -ne 'SymbolicLink') {
+                if ($record.OrphanBundle) {
+                    # no home entry exists - copying the bundle back IS the revert
+                } elseif (-not $linkItem -or $linkItem.LinkType -ne 'SymbolicLink') {
                     Write-Failure "$($record.Name): the home path is no longer a symlink - skipping (a real app may have replaced it)."
                     $skipped++
                     continue
@@ -2210,9 +2326,13 @@ function Invoke-Doctor {
                         $failedFixes++
                         continue
                     }
-                } else {
+                } elseif ($linkItem -and $linkItem.LinkType -eq 'SymbolicLink') {
                     Remove-Item -LiteralPath $record.Link
                     Write-Caution "$($record.Name): volume bundle was gone - removed the dangling symlink only."
+                } else {
+                    Write-Failure "$($record.Name): the bundle is gone from the volume and there is no home link - nothing to revert."
+                    $skipped++
+                    continue
                 }
                 foreach ($dangling in $record.Broken) { Remove-Item -LiteralPath $dangling -Force -ErrorAction SilentlyContinue }
                 $libRestored = Invoke-LibraryRestore -AppName $record.Name -LibRoot $record.LibRoot
@@ -2236,6 +2356,38 @@ function Invoke-Doctor {
     Write-Host ''
     Write-Info "doctored $fixed app(s), skipped $skipped, failed $failedFixes."
     if ($failedFixes -gt 0) { exit 1 }
+}
+
+function Invoke-Link {
+    # link: create missing home symlinks for app bundles sitting in an external
+    # volume's Applications dir. A focused, non-interactive repair for bundles
+    # copied to a volume by hand (or whose home link was deleted); doctor offers
+    # the same repair as its complete direction, plus revert.
+    $orphans = @(Get-OrphanedVolumeApp)
+    if ($orphans.Count -eq 0) {
+        Write-Info 'no volume app bundles are missing a home link - nothing to link.'
+        return
+    }
+    $linked = 0
+    $failed = 0
+    foreach ($orphan in $orphans) {
+        try {
+            $null = [System.IO.Directory]::CreateDirectory((Split-Path $orphan.Home -Parent))
+            $null = Invoke-Tool ln @('-s', $orphan.Target, $orphan.Home)
+            $null = Invoke-Tool $LsRegister @('-f', $orphan.Target) -Tolerant
+            $null = Invoke-Tool mdimport @($orphan.Target) -Tolerant
+            Write-Info "linked $($orphan.Home) -> $($orphan.Target)"
+            $linked++
+        } catch {
+            Write-Failure "could not link $($orphan.Home): $_"
+            $failed++
+        }
+    }
+    Write-Host ''
+    if ($linked -gt 0) {
+        Write-Info "linked $linked app(s) - try launching them from Spotlight, Launchpad, or the Dock."
+    }
+    if ($failed -gt 0) { exit 1 }
 }
 
 function Invoke-Refresh {
@@ -2429,6 +2581,7 @@ switch ($Command) {
     'restore'   { Invoke-Restore }
     'list'      { Show-MovableList }
     'status'    { Show-Status }
+    'link'      { Invoke-Link }
     'doctor'    { Invoke-Doctor }
     'refresh'   { Invoke-Refresh }
     'uninstall' { Invoke-Uninstall }
