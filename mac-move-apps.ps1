@@ -171,11 +171,9 @@ function Write-Failure { param([string]$Message) Write-Host "$($PSStyle.Foregrou
 function Write-Preview { param([string]$Message) Write-Host "$($PSStyle.Foreground.BrightMagenta)dry  $Message$($PSStyle.Reset)" }
 
 # ---------------------------------------------------------------------------
-# The multiselect lives in bevry-vibes/skills scripts/menu.ps1 (the single
-# source of truth - never vendor a copy). Resolution order: sibling checkout,
-# cache, download. #Requires is evaluated for dot-sourced files too, but a
-# failure only fails the source statement rather than the calling script, so
-# verify the function actually arrived.
+# The multiselect lives in bevry-vibes/skills scripts/menu.ps1 (the single source of truth - never vendor a copy).
+# Resolution order: sibling checkout, cache, download.
+# #Requires is evaluated for dot-sourced files too, but a failure only fails the source statement rather than the calling script, so verify the function actually arrived.
 # ---------------------------------------------------------------------------
 $menuPath = $null
 foreach ($candidate in @(
@@ -1441,8 +1439,7 @@ function Invoke-MoveBatch {
         return
     }
 
-    # The shared multiselect renders Label/Detail/Unavailable rows: map the inventory
-    # rows into that shape and carry the row index so the chosen options map back.
+    # The shared multiselect renders Label/Detail/Unavailable rows: map the inventory rows into that shape and carry the row index so the chosen options map back.
     $reset = $PSStyle.Reset
     $dim = $PSStyle.Dim
     $menuOptions = for ($i = 0; $i -lt $options.Count; $i++) {
@@ -1456,8 +1453,7 @@ function Invoke-MoveBatch {
         }
     }
     $moveSummary = {
-        # Runs inside the shared menu (dynamic scoping): read only $Chosen and
-        # the fields it carries - locals from the creating scope are not visible.
+        # Runs inside the shared menu (dynamic scoping): read only $Chosen and the fields it carries - locals from the creating scope are not visible.
         param($Chosen)
         $kb = 0
         foreach ($picked in $Chosen) { $kb += $picked.SizeKb }
