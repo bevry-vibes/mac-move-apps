@@ -61,3 +61,6 @@ docs/
 # CUSTOM
 
 .now
+# Documentation is tracked in this project
+!docs/
+!docs/**
